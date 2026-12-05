@@ -61,14 +61,6 @@ Every report maps your gaps directly to the **December 2026 NSA Advisory (`PP-26
 
 ---
 
-## Limitations
-
-* The foundational paper proposes the PORI construct and research design without reporting primary empirical survey findings yet.
-* Empirical calibration uses non-probability quota sampling (analytical generalisation rather than population-level statistical estimates).
-* The six-month follow-up window captures early migration milestones rather than complete multi-year enterprise transitions.
-
----
-
 ## Licensing & Citation
 
 * **Code (`src/`, `tests/`):** Apache License 2.0 (`LICENSE-CODE`)
