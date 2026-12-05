@@ -2,7 +2,7 @@
 
 **Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) + Live TLS/ML-KEM Probe**
 
-Most open-source PQC repositories focus on algorithm libraries or low-level certificate scanners. **PQC-ASSESS** is the organisational assessment layer: it combines a 5-second live TLS 1.3 / hybrid ML-KEM domain probe with a guided readiness scorecard built on the **Post-Quantum Cryptography Organisational Readiness Index (PORI)** (Pandey & Navle, 2026).
+Most open-source PQC repositories focus on algorithm libraries or low-level certificate scanners. **PQC-ASSESS** is the organisational assessment layer: it combines a 5-second live TLS 1.3 / hybrid ML-KEM domain probe with a guided readiness scorecard built on the **Post-Quantum Cryptography Organisational Readiness Index (PORI)** .
 
 > **Important Notice:** Default scoring weights (`config/weights_provisional.yaml`) are provisional equal weights pending empirical PLS-SEM calibration. All outputs are internal decision-support aids, not certified compliance determinations.
 
