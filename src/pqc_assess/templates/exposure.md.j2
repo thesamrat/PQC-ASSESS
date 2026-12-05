@@ -1,0 +1,31 @@
+# External Quantum Exposure Report: {{ r.domain }}
+
+**Generated:** {{ r.generated_at }} | **Tool:** PQC-ASSESS {{ r.tool_version }} | **Scoring:** {{ r.config_version }}
+
+## Grade: {{ r.grade }}{% if r.score is not none %} ({{ "%.0f"|format(r.score) }} / 100){% endif %}: {{ r.grade_label }}
+
+| Component | Weight | Score | Detail |
+| :--- | ---: | ---: | :--- |
+{% for c in r.components %}
+| {{ c.label | mdcell }} | {{ c.weight|int }} | {{ "%.0f"|format(c.score) if c.score is not none else "n/a" }} | {{ c.detail | mdcell }} |
+{% endfor %}
+
+## Findings
+{% for f in r.findings %}
+* **[{{ f.severity | upper }}] {{ f.title }}**{% if f.detail %}: {{ f.detail }}{% endif %}{% if f.hosts %}
+  `{{ f.hosts | join(", ") }}`{% endif %}
+
+{% endfor %}
+
+## Endpoints
+
+| Endpoint | Role | TLS | Hybrid PQC | Certificate | Validity |
+| :--- | :--- | :--- | :--- | :--- | ---: |
+{% for e in r.results %}
+| {{ e.host }}{% if e.port != 443 %}:{{ e.port }}{% endif %} | {{ e.role }} | {{ "unreachable" if not e.reachable else (e.tls_version or "none") }} | {{ ("yes (" ~ e.hybrid_pqc_group ~ ")") if e.hybrid_pqc_supported else ("no" if e.hybrid_pqc_supported is sameas false else "inconclusive") }} | {{ e.cert_key_type or "" }} {{ e.cert_key_bits or "" }} | {{ e.cert_validity_days if e.cert_validity_days is not none else "" }} |
+{% endfor %}
+
+## Method and limits
+{% for m in r.methodology %}
+* {{ m }}
+{% endfor %}

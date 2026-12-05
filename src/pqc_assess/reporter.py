@@ -87,3 +87,47 @@ def render_report(
         tool_version=__version__,
         radar=radar_svg(result) if fmt == "html" else "",
     )
+
+
+def _env(template_dir: Optional[Path] = None) -> Environment:
+    loaders = [PackageLoader("pqc_assess", "templates")]
+    if template_dir:
+        loaders.insert(0, FileSystemLoader(str(template_dir)))
+    env = Environment(
+        loader=ChoiceLoader(loaders),
+        autoescape=select_autoescape(["html", "html.j2"]),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["mdcell"] = _md_cell
+    env.filters["fmtval"] = _fmt_value
+    return env
+
+
+def render_exposure(report, fmt: str = "html") -> str:
+    """Render an ExposureReport as html, md or json."""
+    if fmt == "json":
+        return report.model_dump_json(indent=2)
+    return _env().get_template("exposure.html.j2" if fmt == "html" else "exposure.md.j2").render(r=report)
+
+
+def render_benchmark(rows, fmt: str = "html", generated_at: str = "") -> str:
+    """Render benchmark rows as html, csv, md or json."""
+    import csv
+    import io
+    import json
+
+    if fmt == "json":
+        return json.dumps(rows, indent=2)
+    if fmt in ("csv", "md"):
+        cols = list(rows[0].keys()) if rows else ["domain"]
+        if fmt == "csv":
+            buf = io.StringIO()
+            w = csv.DictWriter(buf, fieldnames=cols)
+            w.writeheader()
+            w.writerows(rows)
+            return buf.getvalue()
+        lines = ["| " + " | ".join(cols) + " |", "|" + " --- |" * len(cols)]
+        lines += ["| " + " | ".join("" if row[c] is None else str(row[c]) for c in cols) + " |" for row in rows]
+        return "\n".join(lines) + "\n"
+    return _env().get_template("benchmark.html.j2").render(rows=rows, generated_at=generated_at, tool_version=__version__)

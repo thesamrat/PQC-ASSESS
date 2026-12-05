@@ -1,0 +1,47 @@
+{
+ "MX": {
+  "Status": 0,
+  "Answer": [
+   {
+    "name": "acme.example.",
+    "type": 15,
+    "data": "20 backup-mx.acme.example."
+   },
+   {
+    "name": "acme.example.",
+    "type": 15,
+    "data": "10 mail.acme.example."
+   }
+  ]
+ },
+ "DNSKEY": {
+  "Status": 0,
+  "AD": true,
+  "Answer": [
+   {
+    "type": 48,
+    "data": "257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0d"
+   },
+   {
+    "type": 48,
+    "data": "256 3 13 oJMRESz5E4gYzS/q6XDrvU1qMPYIjCWz"
+   }
+  ]
+ },
+ "CAA": {
+  "Status": 0,
+  "Answer": [
+   {
+    "type": 257,
+    "data": "0 issue \"letsencrypt.org\""
+   },
+   {
+    "type": 257,
+    "data": "0 iodef \"mailto:sec@acme.example\""
+   }
+  ]
+ },
+ "TXT": {
+  "Status": 3
+ }
+}

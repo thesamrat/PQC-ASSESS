@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Quantum Exposure Benchmark</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 32px; }
+  .container { max-width: 1100px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 4px; } .meta { color: #475569; font-size: 0.88rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 0.88rem; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  th { background: #f8fafc; color: #475569; font-size: 0.72rem; text-transform: uppercase; }
+  .g { display: inline-block; width: 30px; text-align: center; border-radius: 6px; color: #fff; font-weight: 800; }
+  .g-A { background: #059669; } .g-B { background: #0d9488; } .g-C { background: #d97706; } .g-D { background: #ea580c; } .g-F { background: #dc2626; } .g-NA { background: #64748b; }
+  .bar { display: inline-block; height: 8px; background: #0891b2; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
+  .dist { display: flex; gap: 10px; margin-top: 14px; } .dist div { flex: 1; background: #f1f5f9; border-radius: 10px; padding: 10px; text-align: center; }
+  .dist b { display: block; font-size: 1.5rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>External Quantum Exposure Benchmark</h1>
+  <p class="meta">{{ rows|length }} organisation(s) &middot; {{ generated_at }} &middot; PQC-ASSESS {{ tool_version }} &middot; public-edge observation only (see each report's method section)</p>
+  <div class="dist">
+    {% for g in ["A","B","C","D","F"] %}<div><span class="g g-{{ g }}">{{ g }}</span><b>{{ rows|selectattr("grade", "equalto", g)|list|length }}</b></div>{% endfor %}
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>Domain</th><th>Grade</th><th>Score</th><th>Web hybrid PQC</th><th>TLS 1.3</th><th>Cert automation</th><th>Mail hybrid</th><th>Endpoints</th><th>Critical</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ row.domain }}</td>
+        <td><span class="g g-{{ row.grade|replace('/', '') }}">{{ row.grade }}</span></td>
+        <td><span class="bar" style="width: {{ (row.score or 0) * 0.8 }}px"></span>{{ "%.0f"|format(row.score) if row.score is not none else "n/a" }}</td>
+        {% for k in ["web_hybrid_pct", "tls13_pct", "cert_automated_pct", "mail_hybrid_pct"] %}<td>{{ "%.0f%%"|format(row[k]) if row[k] is not none else "&ndash;"|safe }}</td>{% endfor %}
+        <td>{{ row.endpoints }}</td>
+        <td>{{ row.critical_findings }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+</body>
+</html>

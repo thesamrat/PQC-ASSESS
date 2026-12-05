@@ -1,30 +1,28 @@
 """Live probes: TLS 1.3 + hybrid ML-KEM, certificate posture, and SSH KEX.
 
-Only connect to systems you own or are authorised to test.
+Everything is pure Python: no OpenSSL command-line tool is required.
 """
 
 from __future__ import annotations
 
 import ipaddress
-import os
-import re
-import shutil
 import socket
 import ssl
 import struct
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from pqc_assess import __version__
-from pqc_assess.algorithms import QuantumClass, classify_name
+from pqc_assess.algorithms import QuantumClass
 from pqc_assess.models import ScanResult, ScanSet
+from pqc_assess.tlsprobe import GROUPS
+from pqc_assess.tlsprobe import probe_hybrid as _probe
 from pqc_assess.x509lite import DERError, parse_certificate
 
-# Hybrid TLS groups (IANA names as used by OpenSSL 3.5+).
-HYBRID_GROUPS = ("X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024")
+# Hybrid TLS groups probed (IANA names).
+HYBRID_GROUPS = tuple(GROUPS.values())
 # Hybrid / PQC SSH key exchange methods.
 HYBRID_SSH_KEX = (
     "mlkem768x25519-sha256",
@@ -33,7 +31,7 @@ HYBRID_SSH_KEX = (
     "sntrup761x25519-sha512",
     "sntrup761x25519-sha512@openssh.com",
 )
-_DEFAULT_PORTS = {"https": 443, "tls": 443, "ssh": 22}
+_DEFAULT_PORTS = {"https": 443, "tls": 443, "ssh": 22, "smtp": 25}
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +43,7 @@ _DEFAULT_PORTS = {"https": 443, "tls": 443, "ssh": 22}
 class Target:
     host: str
     port: int
-    protocol: str  # "tls" | "ssh"
+    protocol: str  # "tls" | "ssh" | "smtp"
 
 
 def parse_target(raw: str, default_port: Optional[int] = None, protocol: Optional[str] = None) -> Target:
@@ -57,7 +55,7 @@ def parse_target(raw: str, default_port: Optional[int] = None, protocol: Optiona
         text = "tls://" + text
     parts = urlsplit(text)
     scheme = parts.scheme.lower()
-    proto = protocol or ("ssh" if scheme == "ssh" else "tls")
+    proto = protocol or (scheme if scheme in ("ssh", "smtp") else "tls")
     host = parts.hostname
     if not host:
         raise ValueError(f"cannot parse target '{raw}'")
@@ -77,78 +75,10 @@ def _is_ip(host: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
-# OpenSSL capability detection
-# ---------------------------------------------------------------------------
-
-
-def find_openssl() -> Optional[str]:
-    return os.environ.get("PQC_ASSESS_OPENSSL") or shutil.which("openssl")
-
-
-def openssl_version(binary: Optional[str] = None) -> Tuple[Optional[str], Optional[Tuple[int, int]]]:
-    binary = binary or find_openssl()
-    if not binary:
-        return None, None
-    try:
-        out = subprocess.run([binary, "version"], capture_output=True, timeout=5, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return None, None
-    text = out.stdout.decode("utf-8", "ignore").strip()
-    m = re.search(r"OpenSSL\s+(\d+)\.(\d+)", text)
-    return text or None, ((int(m.group(1)), int(m.group(2))) if m else None)
-
-
-def openssl_supports_mlkem(binary: Optional[str] = None) -> bool:
-    _, ver = openssl_version(binary)
-    return ver is not None and ver >= (3, 5)
-
-
-_UNSUPPORTED_GROUP = re.compile(
-    r"cannot be set|unknown group|invalid group|error setting groups|ssl_conf_cmd\(-groups|"
-    r"call to ssl_conf_cmd.*failed|unsupported group",
-    re.I,
-)
-_NEGOTIATED = re.compile(r"(?:Negotiated TLS1\.3 group|Server Temp Key|Peer Temp Key):\s*([A-Za-z0-9_-]+)", re.I)
-
-
-def classify_s_client_output(text: str) -> Tuple[Optional[str], str]:
-    """Interpret `openssl s_client -groups <hybrids>` output.
-
-    Returns (negotiated_hybrid_group | None, status) where status is one of
-    supported, not_negotiated, openssl_upgrade_needed, inconclusive.
-    """
-    if _UNSUPPORTED_GROUP.search(text):
-        return None, "openssl_upgrade_needed"
-    m = _NEGOTIATED.search(text)
-    if m:
-        group = m.group(1)
-        if any(group.lower() == g.lower() for g in HYBRID_GROUPS) or classify_name(group) is QuantumClass.HYBRID:
-            return group, "supported"
-        return None, "not_negotiated"
-    low = text.lower()
-    if "handshake failure" in low or "no suitable key share" in low or "alert" in low or "no shared" in low:
-        return None, "not_negotiated"
-    return None, "inconclusive"
-
-
-def probe_tls_hybrid(host: str, port: int, timeout: float = 8.0, binary: Optional[str] = None) -> Tuple[Optional[str], str]:
-    """Offer ONLY hybrid groups; a server that completes the handshake supports one."""
-    binary = binary or find_openssl()
-    if not binary:
-        return None, "openssl_not_found"
-    if not openssl_supports_mlkem(binary):
-        return None, "openssl_upgrade_needed"
-    cmd = [binary, "s_client", "-connect", f"{host}:{port}", "-tls1_3", "-groups", ":".join(HYBRID_GROUPS)]
-    if not _is_ip(host):
-        cmd += ["-servername", host]
-    try:
-        proc = subprocess.run(cmd, input=b"", capture_output=True, timeout=timeout, check=False)
-    except subprocess.TimeoutExpired:
-        return None, "timeout"
-    except OSError:
-        return None, "openssl_error"
-    return classify_s_client_output((proc.stdout + b"\n" + proc.stderr).decode("utf-8", "ignore"))
+def probe_tls_hybrid(host: str, port: int, timeout: float = 8.0) -> Tuple[Optional[str], str]:
+    """Hybrid ML-KEM check via the pure-Python ClientHello probe (no OpenSSL CLI needed)."""
+    r = _probe(host, port, timeout=timeout)
+    return r.group, r.status
 
 
 # ---------------------------------------------------------------------------
@@ -156,12 +86,16 @@ def probe_tls_hybrid(host: str, port: int, timeout: float = 8.0, binary: Optiona
 # ---------------------------------------------------------------------------
 
 
-def _tls_handshake(host: str, port: int, timeout: float, verify: bool):
+def _plain_connect(host: str, port: int, timeout: float) -> socket.socket:
+    return socket.create_connection((host, port), timeout=timeout)
+
+
+def _tls_handshake(host: str, port: int, timeout: float, verify: bool, connect=None):
     ctx = ssl.create_default_context()
     if not verify:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    sock = socket.create_connection((host, port), timeout=timeout)
+    sock = (connect or _plain_connect)(host, port, timeout)
     try:
         ssock = ctx.wrap_socket(sock, server_hostname=None if _is_ip(host) else host)
     except Exception:
@@ -171,14 +105,22 @@ def _tls_handshake(host: str, port: int, timeout: float, verify: bool):
         return ssock.version(), ssock.getpeercert(binary_form=True)
 
 
-def scan_tls(host: str, port: int = 443, timeout: float = 8.0, probe_hybrid: bool = True) -> ScanResult:
-    result = ScanResult(host=host, port=port, protocol="tls")
+def scan_tls(
+    host: str, port: int = 443, timeout: float = 8.0, probe_hybrid: bool = True,
+    connect=None, role: str = "web",
+) -> ScanResult:
+    """TLS version, certificate posture and hybrid ML-KEM support of one endpoint.
+
+    ``connect(host, port, timeout)`` returns a socket ready for a TLS ClientHello
+    (plain TCP by default; SMTP after STARTTLS for mail servers).
+    """
+    result = ScanResult(host=host, port=port, protocol="tls", role=role)
     try:
         try:
-            version, der = _tls_handshake(host, port, timeout, verify=True)
+            version, der = _tls_handshake(host, port, timeout, verify=True, connect=connect)
             result.cert_verified = True
         except ssl.SSLCertVerificationError as exc:
-            version, der = _tls_handshake(host, port, timeout, verify=False)
+            version, der = _tls_handshake(host, port, timeout, verify=False, connect=connect)
             result.cert_verified = False
             result.notes.append(f"Certificate did not verify ({exc.verify_message}); probed without verification.")
     except Exception as exc:  # noqa: BLE001 - report any connection failure
@@ -205,16 +147,86 @@ def scan_tls(host: str, port: int = 443, timeout: float = 8.0, probe_hybrid: boo
             result.notes.append(f"Could not parse certificate: {exc}")
 
     if probe_hybrid:
-        group, status = probe_tls_hybrid(host, port, timeout=timeout)
-        result.hybrid_probe_status = status
-        result.hybrid_pqc_group = group
-        result.hybrid_pqc_supported = True if status == "supported" else False if status == "not_negotiated" else None
-        if status == "openssl_upgrade_needed":
-            result.notes.append(
-                "Local OpenSSL is older than 3.5, so hybrid ML-KEM could not be tested. Install OpenSSL 3.5+ "
-                "or point PQC_ASSESS_OPENSSL at one. This says nothing about the server."
-            )
+        if connect is None:
+            r = _probe(host, port, timeout=timeout)
+        else:
+            try:
+                sock = connect(host, port, timeout)
+            except Exception as exc:  # noqa: BLE001
+                r = None
+                result.hybrid_probe_status = "inconclusive"
+                result.notes.append(f"Hybrid probe could not reconnect: {exc}")
+            else:
+                try:
+                    r = _probe(host, port, timeout=timeout, sock=sock)
+                finally:
+                    sock.close()
+        if r is not None:
+            result.hybrid_probe_status = r.status if r.status != "unreachable" else "inconclusive"
+            result.hybrid_pqc_group = r.group
+            result.hybrid_pqc_supported = r.supported
+            if r.supported is None:
+                result.notes.append(f"Hybrid key-exchange probe inconclusive: {r.detail}.")
     return result
+
+
+# ---------------------------------------------------------------------------
+# SMTP STARTTLS (mail servers)
+# ---------------------------------------------------------------------------
+
+
+class StartTLSUnavailable(ConnectionError):
+    pass
+
+
+def _smtp_reply(f) -> Tuple[int, List[str]]:
+    lines = []
+    while True:
+        line = f.readline(1024)
+        if not line:
+            raise ConnectionError("SMTP connection closed")
+        text = line.decode("utf-8", "replace").rstrip("\r\n")
+        lines.append(text[4:])
+        if len(text) < 4 or text[3] != "-":
+            return int(text[:3]), lines
+        if len(lines) > 100:
+            raise ValueError("SMTP reply too long")
+
+
+def smtp_starttls_connect(host: str, port: int = 25, timeout: float = 10.0) -> socket.socket:
+    """Open SMTP, negotiate STARTTLS, and return the socket ready for a ClientHello."""
+    sock = socket.create_connection((host, port), timeout=timeout)
+    try:
+        f = sock.makefile("rb")
+        code, _ = _smtp_reply(f)
+        if code != 220:
+            raise ConnectionError(f"SMTP greeting {code}")
+        sock.sendall(b"EHLO pqc-assess.invalid\r\n")
+        code, caps = _smtp_reply(f)
+        if code != 250:
+            raise ConnectionError(f"EHLO rejected ({code})")
+        if not any(c.upper().startswith("STARTTLS") for c in caps):
+            raise StartTLSUnavailable("server does not offer STARTTLS (mail travels unencrypted)")
+        sock.sendall(b"STARTTLS\r\n")
+        code, _ = _smtp_reply(f)
+        if code != 220:
+            raise ConnectionError(f"STARTTLS rejected ({code})")
+        f.close()
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
+def scan_smtp(host: str, port: int = 25, timeout: float = 10.0) -> ScanResult:
+    r = scan_tls(host, port, timeout=timeout, connect=smtp_starttls_connect, role="mail")
+    if r.error and "StartTLSUnavailable" in r.error:
+        r.reachable = True
+        r.tls13_supported = False
+        r.hybrid_pqc_supported = False
+        r.hybrid_probe_status = "not_negotiated"
+        r.notes.append("No STARTTLS: mail to this server is not encrypted in transit at all.")
+    return r
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +321,8 @@ def scan_domain(host: str, port: int = 443, timeout: float = 8.0) -> ScanResult:
 
 
 def scan_target(target: Target, timeout: float = 8.0) -> ScanResult:
+    if target.protocol == "smtp":
+        return scan_smtp(target.host, target.port, timeout=timeout)
     if target.protocol == "ssh":
         return scan_ssh(target.host, target.port, timeout=timeout)
     return scan_tls(target.host, target.port, timeout=timeout)
@@ -318,5 +332,4 @@ def scan_targets(targets: Iterable[Target], timeout: float = 8.0, workers: int =
     targets = list(dict.fromkeys(targets))
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(targets) or 1))) as pool:
         results = list(pool.map(lambda t: scan_target(t, timeout), targets))
-    version_text, _ = openssl_version()
-    return ScanSet(results=results, tool_openssl=version_text)
+    return ScanSet(results=results, tool_openssl=None)

@@ -1,0 +1,30 @@
+[
+ {
+  "name_value": "acme.example\nwww.acme.example",
+  "not_after": "2027-02-01T00:00:00"
+ },
+ {
+  "name_value": "api.acme.example",
+  "not_after": "2027-03-01T00:00:00"
+ },
+ {
+  "name_value": "*.portal.acme.example\nportal.acme.example",
+  "not_after": "2027-01-15T00:00:00"
+ },
+ {
+  "name_value": "legacy.acme.example",
+  "not_after": "2027-11-01T00:00:00"
+ },
+ {
+  "name_value": "intranet.acme.example",
+  "not_after": "2027-05-01T00:00:00"
+ },
+ {
+  "name_value": "old-expired.acme.example",
+  "not_after": "2024-01-01T00:00:00"
+ },
+ {
+  "name_value": "evil.acme.example.attacker.test\nACME.EXAMPLE.",
+  "not_after": "2027-05-01T00:00:00"
+ }
+]

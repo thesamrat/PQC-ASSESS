@@ -32,7 +32,7 @@ from pqc_assess.models import (
     Subsector,
     TOEAntecedents,
 )
-from pqc_assess.reporter import render_report
+from pqc_assess.reporter import render_benchmark, render_exposure, render_report
 from pqc_assess.scanner import parse_target, scan_targets
 from pqc_assess.scoring import score_assessment
 
@@ -394,3 +394,132 @@ def export_research(
         f"[green]Anonymised research export written to {out}.[/green] Excluded: organisation label, UUID, exact date, "
         "owned domains, regulated client sectors, evidence notes."
     )
+
+
+# ---------------------------------------------------------------------------
+# exposure / benchmark (external view of any organisation)
+# ---------------------------------------------------------------------------
+
+_SEV_STYLE = {"critical": "bold white on red", "high": "red", "medium": "yellow", "low": "cyan", "info": "dim", "good": "green"}
+_GRADE_STYLE = {"A": "green", "B": "green", "C": "yellow", "D": "dark_orange", "F": "red"}
+
+
+def _print_exposure(rep) -> None:
+    t = Table(title=f"Endpoints of {rep.domain}")
+    for col in ("Endpoint", "Role", "TLS", "Hybrid PQC", "Certificate", "Validity"):
+        t.add_column(col)
+    for e in rep.results:
+        hyb = ("[green]yes[/green] " + (e.hybrid_pqc_group or "")) if e.hybrid_pqc_supported else (
+            "[red]no[/red]" if e.hybrid_pqc_supported is False else "[yellow]inconclusive[/yellow]")
+        tls = "unreachable" if not e.reachable else ("[green]1.3[/green]" if e.tls13_supported else f"[red]{e.tls_version}[/red]")
+        t.add_row(f"{e.host}:{e.port}", e.role, tls, hyb, f"{e.cert_key_type or ''} {e.cert_key_bits or ''}".strip(),
+                  f"{e.cert_validity_days}d" if e.cert_validity_days is not None else "")
+    console.print(t)
+    comp = Table(title="Score breakdown")
+    comp.add_column("Component")
+    comp.add_column("Weight", justify="right")
+    comp.add_column("Score", justify="right")
+    comp.add_column("Detail")
+    for c in rep.components:
+        comp.add_row(c.label, f"{c.weight:g}", "n/a" if c.score is None else f"{c.score:.0f}", c.detail)
+    console.print(comp)
+    for f in rep.findings:
+        style = _SEV_STYLE.get(f.severity, "")
+        hosts = f" [dim]({', '.join(f.hosts[:6])}{' ...' if len(f.hosts) > 6 else ''})[/dim]" if f.hosts else ""
+        console.print(f"[{style}]{f.severity.upper():>8}[/{style}] {f.title}{hosts}")
+    score = "no score" if rep.score is None else f"{rep.score:.0f} / 100"
+    gs = _GRADE_STYLE.get(rep.grade, "white")
+    console.print(Panel.fit(f"[bold {gs}]Grade {rep.grade}[/bold {gs}]  {score}  {rep.grade_label}",
+                            title=f"External Quantum Exposure: {rep.domain}", border_style=gs))
+
+
+@app.command()
+def exposure(
+    domain: str = typer.Argument(..., help="Organisation's primary domain, e.g. example.com"),
+    max_hosts: int = typer.Option(15, "--max-hosts", help="Maximum web hosts to probe"),
+    host: List[str] = typer.Option([], "--host", help="Extra host names to include"),
+    no_ct: bool = typer.Option(False, "--no-ct", help="Skip Certificate Transparency discovery"),
+    no_dns: bool = typer.Option(False, "--no-dns", help="Skip DNS-over-HTTPS lookups"),
+    mail: bool = typer.Option(False, "--mail", help="Also probe the domain's mail servers (SMTP STARTTLS, port 25)"),
+    allow_private: bool = typer.Option(False, "--allow-private", help="Probe hosts resolving to private IPs (your own network only)"),
+    timeout: float = typer.Option(8.0, "--timeout", help="Per-connection timeout in seconds"),
+    workers: int = typer.Option(4, "--workers", help="Parallel connections (kept low to be polite)"),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Report file (.html, .md or .json)"),
+    evidence_out: Optional[Path] = typer.Option(None, "--evidence-out", help="Save probes as evidence for `assess -e`"),
+) -> None:
+    """External quantum-exposure view of any organisation, from public records and normal connections only."""
+    from pqc_assess.exposure import assess_exposure
+
+    console.print(
+        "[dim]Observing only what any visitor can: public CT logs and DNS, plus one standard TLS handshake and one "
+        "hybrid-only ClientHello per public host. No port scanning.[/dim]"
+    )
+    try:
+        rep = assess_exposure(
+            domain, max_hosts=max_hosts, use_ct=not no_ct, use_dns=not no_dns, extra_hosts=host,
+            check_mail=mail, allow_private=allow_private, timeout=timeout, workers=workers,
+            progress=lambda m: console.print(f"[cyan]{m}[/cyan]"),
+        )
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2)
+    _print_exposure(rep)
+    if out:
+        fmt = {".html": "html", ".htm": "html", ".json": "json"}.get(out.suffix.lower(), "md")
+        out.write_text(render_exposure(rep, fmt), encoding="utf-8")
+        console.print(f"[green]Report written to {out}[/green]")
+    if evidence_out:
+        evidence_out.write_text(rep.scan_set().model_dump_json(indent=2, by_alias=True), encoding="utf-8")
+        console.print(f"[green]Evidence written to {evidence_out}[/green] (use with: pqc-assess assess -e {evidence_out})")
+    if rep.score is None:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def benchmark(
+    file: Path = typer.Option(..., "--file", "-f", help="File with one domain per line (# comments allowed)"),
+    out: Path = typer.Option(Path("benchmark.html"), "--out", "-o", help="Summary (.html, .csv, .md or .json)"),
+    reports_dir: Optional[Path] = typer.Option(None, "--reports-dir", help="Also write one HTML report per domain here"),
+    max_hosts: int = typer.Option(8, "--max-hosts", help="Maximum web hosts per domain"),
+    mail: bool = typer.Option(False, "--mail", help="Also probe mail servers"),
+    timeout: float = typer.Option(8.0, "--timeout"),
+    workers: int = typer.Option(4, "--workers"),
+) -> None:
+    """Compare the external quantum exposure of many organisations (e.g. a sector)."""
+    from datetime import datetime, timezone
+
+    from pqc_assess.exposure import assess_exposure, benchmark_rows
+
+    domains = [ln.split("#")[0].strip() for ln in file.read_text(encoding="utf-8").splitlines()]
+    domains = list(dict.fromkeys(d for d in domains if d))
+    if not domains:
+        console.print("[red]No domains in file.[/red]")
+        raise typer.Exit(code=2)
+    if reports_dir:
+        reports_dir.mkdir(parents=True, exist_ok=True)
+    reports = []
+    for i, d in enumerate(domains, 1):
+        console.print(f"[cyan][{i}/{len(domains)}] {d}[/cyan]")
+        try:
+            rep = assess_exposure(d, max_hosts=max_hosts, check_mail=mail, timeout=timeout, workers=workers)
+        except ValueError as exc:
+            console.print(f"[red]  skipped: {exc}[/red]")
+            continue
+        reports.append(rep)
+        console.print(f"  grade {rep.grade}" + ("" if rep.score is None else f" ({rep.score:.0f})"))
+        if reports_dir:
+            (reports_dir / f"{rep.domain}.html").write_text(render_exposure(rep, "html"), encoding="utf-8")
+
+    rows = benchmark_rows(reports)
+    t = Table(title="External Quantum Exposure Benchmark")
+    for col in ("#", "Domain", "Grade", "Score", "Web hybrid", "TLS 1.3", "Cert auto", "Critical"):
+        t.add_column(col)
+    for n, row in enumerate(rows, 1):
+        pct = lambda v: "-" if v is None else f"{v:.0f}%"  # noqa: E731
+        t.add_row(str(n), row["domain"], row["grade"], "-" if row["score"] is None else f"{row['score']:.0f}",
+                  pct(row["web_hybrid_pct"]), pct(row["tls13_pct"]), pct(row["cert_automated_pct"]),
+                  str(row["critical_findings"]))
+    console.print(t)
+    fmt = {".html": "html", ".htm": "html", ".json": "json", ".csv": "csv"}.get(out.suffix.lower(), "md")
+    out.write_text(render_benchmark(rows, fmt, datetime.now(timezone.utc).isoformat(timespec="seconds")), encoding="utf-8")
+    console.print(f"[green]Benchmark written to {out}[/green]")

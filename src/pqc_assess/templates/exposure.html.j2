@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Quantum Exposure Report - {{ r.domain }}</title>
+<style>
+  :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bg:#f8fafc; --accent:#0891b2; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); margin: 0; padding: 32px; line-height: 1.55; }
+  .container { max-width: 1000px; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 36px; }
+  h1 { margin: 0; font-size: 1.6rem; } h2 { margin-top: 32px; padding-bottom: 6px; border-bottom: 2px solid var(--line); font-size: 1.15rem; }
+  .meta { color: var(--muted); font-size: 0.88rem; }
+  .hero { display: grid; grid-template-columns: 170px 1fr; gap: 26px; align-items: center; margin-top: 22px; }
+  .grade { width: 170px; height: 170px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; }
+  .grade b { font-size: 4.2rem; line-height: 1; } .grade span { font-size: 0.85rem; opacity: 0.9; margin-top: 6px; }
+  .g-A { background: #059669; } .g-B { background: #0d9488; } .g-C { background: #d97706; } .g-D { background: #ea580c; } .g-F { background: #dc2626; } .g-NA { background: #64748b; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi { background: #f1f5f9; border-radius: 10px; padding: 12px 14px; }
+  .kpi .l { font-size: 0.7rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; }
+  .kpi .v { font-size: 1.45rem; font-weight: 750; }
+  .comp { display: grid; grid-template-columns: 260px 1fr 60px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+  .comp .why { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; margin-top: -4px; }
+  .bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; } .bar span { display: block; height: 100%; }
+  .finding { border-left: 4px solid #94a3b8; background: #f8fafc; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+  .finding .t { font-weight: 650; } .finding .d { color: var(--muted); font-size: 0.88rem; } .finding .h { font-size: 0.8rem; font-family: ui-monospace, Menlo, monospace; color: #334155; margin-top: 4px; }
+  .s-critical { border-color: #991b1b; background: #fef2f2; } .s-high { border-color: #dc2626; background: #fff7f7; } .s-medium { border-color: #d97706; background: #fffbeb; }
+  .s-low { border-color: #2563eb; } .s-info { border-color: #94a3b8; } .s-good { border-color: #059669; background: #f0fdf4; }
+  .pill { display: inline-block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; padding: 1px 8px; border-radius: 999px; margin-right: 8px; background: #e2e8f0; color: #334155; vertical-align: 1px; }
+  .p-critical { background: #991b1b; color: #fff; } .p-high { background: #dc2626; color: #fff; } .p-medium { background: #f59e0b; color: #111; } .p-good { background: #059669; color: #fff; } .p-low { background: #dbeafe; color: #1e3a8a; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 10px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--bg); color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .yes { color: #047857; font-weight: 700; } .no { color: #b91c1c; font-weight: 700; } .unk { color: #92400e; }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; }
+  ul.small { font-size: 0.85rem; color: var(--muted); }
+  footer { margin-top: 30px; font-size: 0.78rem; color: var(--muted); }
+  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } .kpis { grid-template-columns: 1fr 1fr; } .comp { grid-template-columns: 1fr 60px; } .comp .bar { display: none; } body { padding: 10px; } .container { padding: 18px; } }
+  @media print { body { background: #fff; padding: 0; } .container { border: 0; } .finding, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>External Quantum Exposure Report</h1>
+  <p class="meta"><strong>{{ r.domain }}</strong> &middot; {{ r.generated_at }} &middot; PQC-ASSESS {{ r.tool_version }} &middot; scoring {{ r.config_version }}</p>
+
+  <div class="hero">
+    <div class="grade g-{{ r.grade|replace('/', '') }}"><b>{{ r.grade }}</b><span>{{ "%.0f"|format(r.score) ~ " / 100" if r.score is not none else "no score" }}</span></div>
+    <div>
+      <div style="font-size:1.15rem;font-weight:700">{{ r.grade_label }}</div>
+      <p class="meta">How exposed {{ r.domain }}'s public-facing cryptography is to quantum attack, based only on what any visitor can observe. Harvest-Now-Decrypt-Later exposure (traffic recorded today, decrypted later) carries the most weight.</p>
+      <div class="kpis">
+        <div class="kpi"><div class="l">Web hybrid PQC</div><div class="v">{{ "%.0f%%"|format(r.metrics.get("web_hybrid_pct")) if r.metrics.get("web_hybrid_pct") is not none else "&ndash;"|safe }}</div></div>
+        <div class="kpi"><div class="l">TLS 1.3</div><div class="v">{{ "%.0f%%"|format(r.metrics.get("tls13_pct")) if r.metrics.get("tls13_pct") is not none else "&ndash;"|safe }}</div></div>
+        <div class="kpi"><div class="l">Endpoints</div><div class="v">{{ r.metrics.get("endpoints_reachable", 0) }}</div></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Score breakdown</h2>
+  {% for c in r.components %}
+  <div class="comp">
+    <div><strong>{{ c.label }}</strong> <span class="meta">(weight {{ c.weight|int }})</span><div class="meta">{{ c.detail }}</div></div>
+    <div class="bar">{% if c.score is not none %}<span style="width: {{ c.score }}%; background: {{ '#059669' if c.score >= 70 else '#d97706' if c.score >= 40 else '#dc2626' }}"></span>{% endif %}</div>
+    <div style="text-align:right;font-weight:700">{{ "%.0f"|format(c.score) if c.score is not none else "n/a" }}</div>
+    <div class="why">{{ c.why }}</div>
+  </div>
+  {% endfor %}
+
+  <h2>Findings</h2>
+  {% for f in r.findings %}
+  <div class="finding s-{{ f.severity }}">
+    <div class="t"><span class="pill p-{{ f.severity }}">{{ f.severity }}</span>{{ f.title }}</div>
+    {% if f.detail %}<div class="d">{{ f.detail }}</div>{% endif %}
+    {% if f.hosts %}<div class="h">{{ f.hosts|join(", ") }}</div>{% endif %}
+  </div>
+  {% else %}
+  <p class="meta">No findings.</p>
+  {% endfor %}
+
+  <h2>Endpoints</h2>
+  <table>
+    <thead><tr><th>Endpoint</th><th>Role</th><th>TLS</th><th>Hybrid PQC key exchange</th><th>Certificate</th><th>Validity</th><th>Issuer</th></tr></thead>
+    <tbody>
+    {% for e in r.results %}
+      <tr>
+        <td class="mono">{{ e.host }}{% if e.port not in (443,) %}:{{ e.port }}{% endif %}</td>
+        <td>{{ e.role }}</td>
+        <td>{% if not e.reachable %}<span class="unk">unreachable</span>{% elif e.tls13_supported %}<span class="yes">1.3</span>{% else %}<span class="no">{{ (e.tls_version or "none")|replace("TLSv", "") }}</span>{% endif %}</td>
+        <td>{% if e.hybrid_pqc_supported %}<span class="yes">Yes</span> <span class="mono">{{ e.hybrid_pqc_group }}</span>{% elif e.hybrid_pqc_supported is sameas false %}<span class="no">No</span>{% else %}<span class="unk">inconclusive</span>{% endif %}</td>
+        <td>{{ e.cert_key_type or "" }} {{ e.cert_key_bits or "" }}{% if e.cert_verified is sameas false %} <span class="no">(unverified)</span>{% endif %}</td>
+        <td>{{ (e.cert_validity_days ~ "d") if e.cert_validity_days is not none else "" }}</td>
+        <td class="meta">{{ e.cert_issuer or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>DNS and discovery</h2>
+  <ul class="small">
+    <li>Certificate Transparency: {{ r.ct_names_found if r.ct_names_found is not none else "not used / unavailable" }} current host name(s) found; {{ r.hosts_selected|length }} probed.</li>
+    {% if r.dns %}
+    <li>Mail servers (MX): {{ r.dns.mx_hosts|join(", ") or "none" }}</li>
+    <li>DNSSEC: {{ r.dns.dnssec_algorithms|join(", ") if r.dns.dnssec_algorithms else "not signed" }}{% if r.dns.dnssec_validated %} (validated){% endif %}</li>
+    <li>CAA (allowed CAs): {{ r.dns.caa_issuers|join(", ") or "none" }} &middot; MTA-STS: {{ "yes" if r.dns.mta_sts else "no" }}</li>
+    {% for e in r.dns.errors %}<li>{{ e }}</li>{% endfor %}
+    {% endif %}
+    {% if r.hosts_skipped %}<li>Skipped: {% for h, why in r.hosts_skipped %}{{ h }} ({{ why }}){% if not loop.last %}; {% endif %}{% endfor %}</li>{% endif %}
+  </ul>
+
+  <h2>Method and limits</h2>
+  <ul class="small">{% for m in r.methodology %}<li>{{ m }}</li>{% endfor %}</ul>
+
+  <footer>Generated by PQC-ASSESS {{ r.tool_version }}. Indicative external view only; combine with the PORI organisational assessment (<span class="mono">pqc-assess assess</span>) for internal readiness.</footer>
+</div>
+</body>
+</html>

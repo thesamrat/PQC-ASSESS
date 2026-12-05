@@ -9,7 +9,6 @@ import pytest
 
 from pqc_assess.models import ScanResult
 from pqc_assess.scanner import (
-    classify_s_client_output,
     parse_kexinit,
     parse_target,
     scan_ssh,
@@ -43,33 +42,6 @@ def test_scan_result_defaults_are_neutral():
     r = ScanResult(host="example.com")
     assert r.port == 443 and r.reachable is False
     assert r.quantum_vulnerable_cert is None and r.hybrid_pqc_supported is None
-
-
-# --- openssl s_client output ------------------------------------------------
-
-def test_openssl_30_error_is_upgrade_needed_not_negative():
-    """Regression: OpenSSL 3.0's wording was not recognised, so servers were
-    wrongly reported as NOT supporting hybrid PQC."""
-    out = (
-        "Call to SSL_CONF_cmd(-groups, X25519MLKEM768) failed\n"
-        "4017D0ED567F0000:error:0A080106:SSL routines:gid_cb:passed invalid argument:"
-        "../ssl/t1_lib.c:750:group 'X25519MLKEM768' cannot be set\n"
-    )
-    assert classify_s_client_output(out) == (None, "openssl_upgrade_needed")
-
-
-def test_openssl_35_negotiated_hybrid():
-    out = "CONNECTED(00000003)\n---\nNegotiated TLS1.3 group: X25519MLKEM768\n---\nProtocol: TLSv1.3\n"
-    assert classify_s_client_output(out) == ("X25519MLKEM768", "supported")
-
-
-def test_openssl_35_handshake_failure_is_conclusive_negative():
-    out = "CONNECTED(00000003)\nerror:0A000410:SSL routines::ssl/tls alert handshake failure\n"
-    assert classify_s_client_output(out) == (None, "not_negotiated")
-
-
-def test_unrecognised_output_is_inconclusive():
-    assert classify_s_client_output("something odd") == (None, "inconclusive")
 
 
 # --- certificates -------------------------------------------------------------
@@ -217,4 +189,5 @@ def test_scan_tls_against_local_server(tmp_path):
     assert r.cert_verified is False  # self-signed: probed without verification
     assert (r.cert_key_type, r.cert_key_bits, r.cert_validity_days) == ("RSA", 2048, 60)
     assert r.quantum_vulnerable_cert is True
-    assert r.hybrid_probe_status in {"supported", "not_negotiated", "openssl_upgrade_needed", "inconclusive", "openssl_not_found"}
+    expect_hybrid = ssl.OPENSSL_VERSION_INFO >= (3, 5)
+    assert r.hybrid_pqc_supported is expect_hybrid

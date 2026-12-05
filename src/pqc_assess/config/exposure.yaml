@@ -1,0 +1,46 @@
+# External Quantum Exposure scoring (provisional, CC BY 4.0).
+#
+# Scores what any visitor can observe from the outside. Higher = better
+# prepared. Each component is 0-100; the total is their weighted mean. A
+# component with nothing to measure (e.g. mail not checked) is dropped and
+# the remaining weights are re-normalised.
+version: "1.0.0-provisional"
+
+components:
+  hndl_web:
+    label: "Hybrid PQC key exchange on web endpoints"
+    weight: 40
+    why: "Without hybrid ML-KEM, HTTPS traffic recorded today can be decrypted once a quantum computer exists (Harvest Now, Decrypt Later)."
+  hndl_mail:
+    label: "Hybrid PQC key exchange on mail servers"
+    weight: 15
+    why: "Email in transit between servers is a high-value, long-lived target for Harvest Now, Decrypt Later."
+  tls13:
+    label: "TLS 1.3 coverage"
+    weight: 20
+    why: "Hybrid post-quantum key exchange is only defined for TLS 1.3; TLS 1.2-only endpoints cannot be upgraded by configuration alone."
+  cert_agility:
+    label: "Certificate automation (crypto-agility)"
+    weight: 15
+    why: "Short-lived, automatically renewed certificates show the operational agility needed to swap in PQC certificates later, and are mandatory as validity falls to 47 days by 2029."
+  hygiene:
+    label: "Cryptographic hygiene"
+    weight: 10
+    why: "Valid certificates, CAA records and MTA-STS indicate the governance that a PQC migration depends on."
+
+# A certificate valid for at most this many days counts as automated.
+automated_cert_max_days: 100
+
+hygiene_penalties:
+  cert_not_verified: 25      # per endpoint, capped below
+  cert_expiring_14d: 15      # per endpoint
+  no_caa: 20
+  no_mta_sts_with_mx: 15
+  max_endpoint_penalty: 50
+
+grades:
+  - {grade: "A", min: 85, label: "Quantum-ready edge"}
+  - {grade: "B", min: 70, label: "Well advanced"}
+  - {grade: "C", min: 55, label: "Partially protected"}
+  - {grade: "D", min: 40, label: "Largely exposed"}
+  - {grade: "F", min: 0, label: "Exposed"}

@@ -1,6 +1,6 @@
 # PQC-ASSESS
 
-**Organisational post-quantum cryptography readiness: PORI scorecard + evidence-checked TLS/SSH hybrid ML-KEM probes.**
+**Post-quantum readiness for organisations: an inside-out PORI scorecard, and an outside-in quantum-exposure view of any firm's public infrastructure.**
 
 Most open-source PQC projects are algorithm libraries or certificate scanners. PQC-ASSESS is the **organisational layer** on top of them. It measures how ready an organisation is to migrate, checks those answers against technical evidence, and turns the gaps into a prioritised roadmap mapped to current guidance (NSA, CNSA 2.0, NIST, UK NCSC, EU, India DST, CA/B Forum).
 
@@ -17,7 +17,8 @@ It is built on the **Post-Quantum Cryptography Organisational Readiness Index (P
 | **Mosca's inequality check** | Are you already exposed to *Harvest Now, Decrypt Later*? (data lifetime X + migration time Y vs. CRQC horizon Z) |
 | **PORI scorecard** | 5 dimensions, 10 (Lite) or 24 (Full) indicators, 0-100 scores, readiness tier with a formative floor rule |
 | **Evidence check** | Live scans, CycloneDX CBOMs and CSV inventories *corroborate* or *contradict* self-ratings, giving an **evidence-adjusted score** next to the self-reported one |
-| **Live probes** | TLS 1.3, hybrid ML-KEM groups (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), certificate key/validity, and SSH hybrid KEX (`mlkem768x25519-sha256`, `sntrup761x25519`) |
+| **External exposure** | Grade any organisation A–F from public records and normal connections: Harvest-Now-Decrypt-Later exposure, TLS 1.3, certificate agility, mail and DNS, plus sector benchmarks |
+| **Live probes** | Pure Python, no OpenSSL needed: TLS 1.3, hybrid ML-KEM groups (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), certificate key/validity, SMTP STARTTLS, and SSH hybrid KEX (`mlkem768x25519-sha256`, `sntrup761x25519`) |
 | **Prioritised roadmap** | 11 actions ranked from item-level gaps, sector, TOE pressures and Mosca exposure, with a crosswalk to frameworks |
 | **Regulatory clock** | Days remaining to CNSA 2.0, NIST IR 8547, UK NCSC, EU roadmap and CA/B Forum certificate-lifetime milestones |
 | **Progress tracking** | T1 → T2 comparison, like-for-like even when one assessment was Lite and the other Full |
@@ -47,7 +48,7 @@ cd pqc-assess
 pip install -e ".[dev]"
 ```
 
-Requires Python 3.11+. Hybrid TLS probing needs **OpenSSL 3.5+** on your PATH (or set `PQC_ASSESS_OPENSSL=/path/to/openssl`). With an older OpenSSL the hybrid check is reported as *inconclusive*, never as a server failure. SSH probing and certificate analysis need no external tools.
+Requires Python 3.11+. No other tools are needed: the hybrid ML-KEM probe builds its own TLS 1.3 ClientHello, so it works the same on every machine, whatever OpenSSL version is installed.
 
 ### 1. Probe the endpoints you own
 
@@ -58,7 +59,31 @@ pqc-assess scan --targets-file hosts.txt --ssh --out scan.json   # also probes p
 
 Only scan systems you own or are authorised to test.
 
-### 2. Assess readiness and check it against evidence
+### 2. See any organisation's external quantum exposure
+
+```bash
+pqc-assess exposure example.com -o exposure.html            # web endpoints found via CT logs + DNS
+pqc-assess exposure example.com --mail --evidence-out ev.json # also mail servers; save evidence for step 3
+pqc-assess benchmark -f sector.txt -o benchmark.html --reports-dir reports/
+```
+
+This finds the firm's public host names in Certificate Transparency logs and reads its DNS records (MX, DNSSEC, CAA, MTA-STS). Each public host then gets one ordinary TLS handshake and one hybrid-only ClientHello. The result is an **A–F grade**, a score breakdown, prioritised findings and a per-endpoint table:
+
+| Component | Weight | What it measures |
+| --- | ---: | --- |
+| Hybrid PQC on web endpoints | 40 | Harvest-Now-Decrypt-Later exposure of HTTPS traffic |
+| Hybrid PQC on mail servers | 15 | the same for email in transit (with `--mail`) |
+| TLS 1.3 coverage | 20 | whether PQC key exchange is possible at all |
+| Certificate automation | 15 | crypto-agility, and readiness for 47-day certificates |
+| Hygiene | 10 | valid certificates, CAA, MTA-STS |
+
+Weights live in `src/pqc_assess/config/exposure.yaml`. Inconclusive probes and unreachable mail servers are left out of the score, never counted as failures.
+
+**What it does and does not do:** it uses only public records and the same connections a browser or a sending mail server makes. There is no port scanning and no vulnerability testing. Hosts that resolve to private addresses are skipped, connections are rate-limited, and each report documents its method. It sees only the public edge: internal systems, VPNs and code signing are covered by the PORI assessment below. Mail checks need outbound port 25, which many ISPs block.
+
+`benchmark` compares a list of organisations, for example a sector, and writes a ranked table (`.html`, `.csv`, `.md`, `.json`) plus one report per firm. Set against PORI survey answers, it gives an objective measure of the gap between what firms claim and what they actually run.
+
+### 3. Assess readiness and check it against evidence
 
 ```bash
 pqc-assess assess                                   # interactive, Lite (10 indicators)
@@ -72,7 +97,7 @@ Reports can be `.html` (self-contained, print-ready), `.md` or `.json`. Add `--f
 
 Set `context.owned_domains` in the assessment file so that scans of third-party hosts are never counted as your evidence.
 
-### 3. Track progress
+### 4. Track progress
 
 ```bash
 pqc-assess diff --t1 examples/sample_t1.json --t2 examples/sample_t2.json -o progress.html
@@ -126,7 +151,9 @@ The checks have three outcomes:
 src/pqc_assess/
   config/        PORI item bank, weights, tiers, action crosswalk + regulatory clock (CC BY 4.0)
   templates/     Markdown and HTML report templates (CC BY 4.0)
-  scanner.py     TLS/SSH probes · x509lite.py  dependency-free certificate parser
+  scanner.py     TLS/SSH/SMTP probes · tlsprobe.py  pure-Python hybrid ML-KEM ClientHello probe
+  exposure.py    external exposure scoring · discovery.py  CT logs, DNS-over-HTTPS, public-IP guard
+  x509lite.py    dependency-free certificate parser
   algorithms.py  quantum-safety classifier · evidence.py  evidence ingestion
   scoring.py     PORI scoring, tiers, actions · comparison.py  T1/T2
 docs/            zero-dependency web app (pori-data.js is generated from config/)
@@ -147,6 +174,7 @@ The regulatory clock and crosswalk live in `src/pqc_assess/config/crosswalk.yaml
 ## Privacy
 
 * **Local execution:** no analytics, telemetry or uploads, in either the CLI or the web app.
+* **External lookups:** only `exposure`/`benchmark` contact third parties: crt.sh for Certificate Transparency and Cloudflare DNS-over-HTTPS, both receiving only the domain being assessed. Use `--no-ct` / `--no-dns` to skip them.
 * **Optional research export:** `pqc-assess export-research` removes the organisation name, UUID, exact date, owned domains, client sectors and evidence notes before you contribute anonymised scores to calibration.
 
 ---

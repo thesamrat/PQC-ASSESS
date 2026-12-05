@@ -130,6 +130,7 @@ class ScanResult(BaseModel):
     host: str
     port: int = 443
     protocol: Literal["tls", "ssh"] = "tls"
+    role: Literal["web", "mail", "ssh", "other"] = "web"
     scanned_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     reachable: bool = False
     # TLS

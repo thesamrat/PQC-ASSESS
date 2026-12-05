@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pqc-assess"
-version = "0.2.0"
-description = "Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) with live TLS/SSH hybrid ML-KEM probes"
+version = "0.3.0"
+description = "Organisational post-quantum readiness (PORI) and external quantum-exposure assessment with pure-Python TLS/SSH/SMTP hybrid ML-KEM probes"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [
   { name = "Manish Kumar Pandey" }
 ]
-keywords = ["post-quantum-cryptography", "pqc", "pori", "cybersecurity", "tls", "ssh", "ml-kem", "cbom", "crypto-agility", "readiness"]
+keywords = ["post-quantum-cryptography", "pqc", "pori", "cybersecurity", "tls", "ssh", "ml-kem", "cbom", "crypto-agility", "readiness", "attack-surface", "certificate-transparency"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Information Technology",

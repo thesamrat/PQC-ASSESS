@@ -69,3 +69,51 @@ def test_export_research_strips_identifiers(tmp_path):
 
 def test_scan_requires_targets():
     assert runner.invoke(app, ["scan"]).exit_code == 2
+
+
+def _fake_report(domain="acme.example", score=61.8, grade="C"):
+    from pqc_assess.exposure import compute_exposure, ExposureReport
+    from pqc_assess.discovery import DnsProfile
+    from pqc_assess.models import ScanResult
+
+    results = [
+        ScanResult(host=f"www.{domain}", reachable=True, tls13_supported=True, tls_version="TLSv1.3",
+                   hybrid_pqc_supported=True, hybrid_pqc_group="X25519MLKEM768", cert_validity_days=90),
+        ScanResult(host=f"api.{domain}", reachable=True, tls13_supported=False, tls_version="TLSv1.2",
+                   hybrid_pqc_supported=False, cert_validity_days=397),
+    ]
+    rep = ExposureReport(domain=domain, results=results)
+    rep.components, rep.score, rep.grade, rep.grade_label, rep.findings, rep.metrics = compute_exposure(
+        domain, results, DnsProfile())
+    return rep
+
+
+def test_exposure_command_writes_report_and_evidence(tmp_path, monkeypatch):
+    import pqc_assess.exposure as ex
+
+    monkeypatch.setattr(ex, "assess_exposure", lambda domain, **kw: _fake_report())
+    html, ev = tmp_path / "x.html", tmp_path / "ev.json"
+    r = runner.invoke(app, ["exposure", "acme.example", "-o", str(html), "--evidence-out", str(ev)])
+    assert r.exit_code == 0, r.output
+    assert "External Quantum Exposure Report" in html.read_text()
+    # The evidence file is accepted by `assess -e`.
+    r2 = runner.invoke(app, ["assess", "-i", str(EXAMPLES / "sample_t1.json"), "-e", str(ev)])
+    assert r2.exit_code == 0, r2.output
+
+
+def test_benchmark_command(tmp_path, monkeypatch):
+    import pqc_assess.exposure as ex
+
+    monkeypatch.setattr(ex, "assess_exposure", lambda domain, **kw: _fake_report(domain))
+    firms = tmp_path / "firms.txt"
+    firms.write_text("# sector list\nacme.example\nglobex.example  # comment\n\nacme.example\n")
+    out = tmp_path / "bench.csv"
+    r = runner.invoke(app, ["benchmark", "-f", str(firms), "-o", str(out), "--reports-dir", str(tmp_path / "rep")])
+    assert r.exit_code == 0, r.output
+    lines = out.read_text().strip().splitlines()
+    assert lines[0].startswith("domain,score,grade") and len(lines) == 3
+    assert (tmp_path / "rep" / "globex.example.html").exists()
+
+
+def test_exposure_rejects_bad_domain():
+    assert runner.invoke(app, ["exposure", "not a domain"]).exit_code == 2
