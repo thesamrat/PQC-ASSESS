@@ -1,0 +1,68 @@
+# PORI Post-Quantum Cryptography Readiness Report
+
+**Organisation:** {{ result.context.organisation_label }} (`{{ result.assessment_uuid }}`)
+**Assessment Date:** {{ result.assessment_date }} | **Mode:** `{{ result.mode }}`
+**Profile:** {{ result.context.subsector.value }} | {{ result.context.firm_size.value }} | ISO/IEC 27001: {{ "Yes" if result.context.iso27001_certified else "No" }} | MNC Parent: {{ "Yes" if result.context.mnc_parent else "No" }}
+**Weight Profile:** `{{ result.weight_version }}` ({{ result.weight_status }})
+
+> **Important Notice:** Default weights are provisional pending empirical PLS-SEM calibration (Pandey & Navle, 2026). This report is an internal assessment aid and not a certified compliance determination.
+
+---
+
+## Executive Scorecard
+
+* **Overall PORI Score:** **{{ "%.1f"|format(result.overall_score) }} / 100**
+* **Readiness Tier:** **{{ result.tier_name }}**
+* **Verification Confidence:** **{{ "%.1f"|format(result.verification_confidence) }}%**
+{% if result.informant_low_confidence %}
+* **Informant Confidence Warning:** Self-rated informant familiarity is below 3.0/5.0. Consider co-validating responses with your CISO or Lead Security Architect.
+{% endif %}
+
+| Dimension | Score (0-100) | Status | Highest Evidence |
+| :--- | :---: | :--- | :---: |
+{% for d in result.dimensions %}
+| {{ d.name }} ({{ d.code }}) | {{ "%.1f"|format(d.score) }} | {{ d.status }} | {{ d.highest_evidence }} |
+{% endfor %}
+
+{% if result.contextual_insights %}
+## Contextual & TOE Diagnostic
+{% for insight in result.contextual_insights %}
+* {{ insight }}
+{% endfor %}
+{% endif %}
+
+{% if result.evidence_warnings or result.consistency_warnings %}
+## Diagnostic Warnings
+{% for w in result.evidence_warnings %}
+* **Evidence Warning:** {{ w }}
+{% endfor %}
+{% for w in result.consistency_warnings %}
+* **Consistency Warning:** {{ w }}
+{% endfor %}
+{% endif %}
+
+## Strengths and Critical Gaps
+{% for d in result.dimensions %}
+### {{ d.name }} ({{ d.code }}) - {{ "%.1f"|format(d.score) }}
+* **Strengths:** {{ d.strengths | join("; ") if d.strengths else "None recorded at Operational (3+) level yet." }}
+* **Gaps:** {{ d.gaps | join("; ") if d.gaps else "No critical gaps (0-1) recorded." }}
+{% endfor %}
+
+## Prioritised Next Actions (Crosswalked to NSA PP-26-4956 & India DST 2026)
+
+| Priority Horizon | Action | Framework / Advisory Crosswalk |
+| :--- | :--- | :--- |
+{% for act in result.prioritised_actions %}
+| {{ act.horizon }} | **{{ act.title }}** (`{{ act.action_id }}`) | {{ act.nsa_mapping }} |
+{% endfor %}
+
+{% if comparison %}
+## Six-Month Longitudinal Comparison ({{ comparison.t1_date }} to {{ comparison.t2_date }})
+
+* **Overall PORI Change:** {{ "%.1f"|format(comparison.t1_score) }} -> {{ "%.1f"|format(comparison.t2_score) }} (**{{ "%+.1f"|format(comparison.delta_score) }}**)
+* **Completed Behavioural Actions:** {{ comparison.t1_actions_count }} -> {{ comparison.t2_actions_count }} of 8
+* **Net New Actions Completed:** {{ comparison.net_new_actions | join("; ") if comparison.net_new_actions else "None recorded since T1." }}
+{% if comparison.stalled_priority_actions %}
+* **Stalled Immediate Priorities:** {{ comparison.stalled_priority_actions | join("; ") }}
+{% endif %}
+{% endif %}

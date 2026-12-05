@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.claude/
+CLAUDE.md
+.DS_Store
+Thumbs.db
+*.local.json
+scan_evidence.json

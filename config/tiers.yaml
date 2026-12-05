@@ -1,0 +1,26 @@
+version: "1.0.0-provisional"
+status: "provisional"
+floor_rules:
+  min_vis: 25.0
+  min_gov: 25.0
+tiers:
+  - id: 1
+    name: "Tier 1: Unprepared / Latent"
+    min_score: 0.0
+    max_score: 24.99
+    summary: "Minimal or no structured PQC activity; awareness may exist without ownership or inventory."
+  - id: 2
+    name: "Tier 2: Exploratory / Monitoring"
+    min_score: 25.0
+    max_score: 49.99
+    summary: "Initial awareness and isolated discussions; key foundational controls such as inventory, budget, and procurement clauses are missing."
+  - id: 3
+    name: "Tier 3: Developing / Foundation-Building"
+    min_score: 50.0
+    max_score: 74.99
+    summary: "Active governance and partial cryptographic discovery; hybrid testing and vendor coordination are underway."
+  - id: 4
+    name: "Tier 4: Transition-Ready / Agile"
+    min_score: 75.0
+    max_score: 100.0
+    summary: "Comprehensive visibility, crypto-agile architecture, funded roadmap, trained staff, and active client/supplier alignment."

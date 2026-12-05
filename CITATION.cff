@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+title: "PQC-ASSESS: Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework)"
+message: "If you use this software or the PORI assessment instrument in your work, please cite the foundational paper and this repository."
+type: software
+authors:
+  - family-names: "Pandey"
+    given-names: "Manish Kumar"
+  - family-names: "Navle"
+    given-names: "Vaibhav"
+version: "0.1.0"
+date-released: "2026-12-05"
+license: Apache-2.0
+keywords:
+  - post-quantum cryptography
+  - organizational readiness
+  - PORI
+  - crypto-agility
+  - TOE framework
+preferred-citation:
+  type: article
+  authors:
+    - family-names: "Pandey"
+      given-names: "Manish Kumar"
+    - family-names: "Navle"
+      given-names: "Vaibhav"
+  title: "Assessing Organisational Readiness for Post-Quantum Cryptography Migration in India's IT Sector: Indian IT Firms as Enterprises and as Migration Intermediaries"
+  year: 2026

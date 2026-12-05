@@ -1,0 +1,42 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "name": "RSA-2048-TLS-Gateway",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "pke"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "name": "ECDSA-P256-Signing",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "signature"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "name": "X25519MLKEM768-Staging",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "kem"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "name": "RSA-4096-Root-CA",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "signature"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+version: "1.0.0-provisional"
+status: "provisional"
+calibration_source: "Equal-weight baseline pending Phase 3 empirical PLS-SEM calibration (Pandey & Navle, 2026)"
+dimension_weights:
+  GOV: 0.20
+  VIS: 0.20
+  AGI: 0.20
+  HUM: 0.20
+  ECO: 0.20
+indicator_weights_lite:
+  GOV:
+    GOV_1: 0.50
+    GOV_2: 0.50
+  VIS:
+    VIS_1: 0.50
+    VIS_2: 0.50
+  AGI:
+    AGI_1: 0.50
+    AGI_2: 0.50
+  HUM:
+    HUM_1: 0.50
+    HUM_2: 0.50
+  ECO:
+    ECO_1: 0.50
+    ECO_2: 0.50
+indicator_weights_full:
+  GOV:
+    GOV_1: 0.25
+    GOV_2: 0.25
+    GOV_3: 0.25
+    GOV_4: 0.25
+  VIS:
+    VIS_1: 0.25
+    VIS_2: 0.25
+    VIS_3: 0.25
+    VIS_4: 0.25
+  AGI:
+    AGI_1: 0.20
+    AGI_2: 0.20
+    AGI_3: 0.20
+    AGI_4: 0.20
+    AGI_5: 0.20
+  HUM:
+    HUM_1: 0.25
+    HUM_2: 0.25
+    HUM_3: 0.25
+    HUM_4: 0.25
+  ECO:
+    ECO_1: 0.20
+    ECO_2: 0.20
+    ECO_3: 0.20
+    ECO_4: 0.20
+    ECO_5: 0.20
+evidence_multipliers:
+  E0: 0.25
+  E1: 0.55
+  E2: 0.80
+  E3: 1.00
