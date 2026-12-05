@@ -1,0 +1,140 @@
+# PORI Post-Quantum Cryptography Readiness Report
+
+**Organisation:** {{ result.context.organisation_label }} (`{{ result.assessment_uuid }}`)
+**Assessment date:** {{ result.assessment_date }} | **Mode:** `{{ result.mode }}` | **Instrument:** `{{ result.instrument_version }}`
+**Profile:** {{ result.context.subsector.value }} | {{ result.context.firm_size.value }} | ISO/IEC 27001: {{ "Yes" if result.context.iso27001_certified else "No" }} | MNC parent: {{ "Yes" if result.context.mnc_parent else "No" }}
+**Weight profile:** `{{ result.weight_version }}` ({{ result.weight_status }})
+
+> **Important notice:** Default weights are provisional pending empirical PLS-SEM calibration (Pandey & Navle, 2026). This report is an internal assessment aid, not a certified compliance determination.
+
+---
+
+## Executive Scorecard
+
+* **Overall PORI score (self-reported):** **{{ "%.1f"|format(result.overall_score) }} / 100**
+* **Evidence-adjusted score:** **{{ "%.1f"|format(result.evidence_adjusted_score) }} / 100**{% if result.claim_gap > 0 %} ({{ "%.1f"|format(result.claim_gap) }} points lower because technical evidence contradicts some self-ratings){% endif %}
+
+* **Readiness tier:** **{{ result.tier_name }}**{% if result.adjusted_tier_name and result.adjusted_tier_name != result.tier_name %} (evidence-adjusted: {{ result.adjusted_tier_name }}){% endif %}
+
+* **Verification confidence:** **{{ "%.1f"|format(result.verification_confidence) }}%** (share of answers backed by documents, records or technical artefacts)
+{% if result.mosca %}
+* **Mosca's inequality:** {{ result.mosca.summary }}
+{% endif %}
+{% if result.informant_low_confidence %}
+* **Informant confidence warning:** self-rated informant familiarity is below 3.0/5.0. Consider co-validating responses with your CISO or lead security architect.
+{% endif %}
+
+{{ result.tier_summary }}
+
+| Dimension | Self-reported | Evidence-adjusted | Status | Best evidence |
+| :--- | :---: | :---: | :--- | :---: |
+{% for d in result.dimensions %}
+| {{ d.name }} ({{ d.code }}) | {{ "%.1f"|format(d.score) }} | {{ "%.1f"|format(d.adjusted_score) }} | {{ d.status }} | {{ d.highest_evidence }} |
+{% endfor %}
+
+{% if result.input_notes %}
+## Input Notes
+{% for n in result.input_notes %}
+* {{ n }}
+{% endfor %}
+
+{% endif %}
+{% if result.contextual_insights %}
+## Contextual & TOE Diagnostic
+{% for insight in result.contextual_insights %}
+* {{ insight }}
+{% endfor %}
+
+{% endif %}
+{% if result.evidence_summaries or result.evidence_warnings or result.consistency_warnings %}
+## Evidence Review
+{% for s in result.evidence_summaries %}
+### {{ s.source_type }}: `{{ s.source_path }}`
+{% if s.corroborated_items %}
+* **Corroborated:** {{ s.corroborated_items | join(", ") }}
+{% endif %}
+{% if s.score_caps %}
+* **Contradicted (score caps):** {% for k, v in s.score_caps.items() %}{{ k }} -> max {{ v }}/4{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% for k, v in s.metrics.items() %}
+{% if v is not none and v != [] and v != {} %}
+* {{ k | replace("_", " ") }}: {{ v | fmtval }}
+{% endif %}
+{% endfor %}
+{% for o in s.observations %}
+* _Observation:_ {{ o }}
+{% endfor %}
+{% endfor %}
+{% for w in result.evidence_warnings %}
+* **Evidence warning:** {{ w }}
+{% endfor %}
+{% for w in result.consistency_warnings %}
+* **Consistency warning:** {{ w }}
+{% endfor %}
+
+{% endif %}
+## Indicator Detail
+
+| ID | Indicator | Self | Adjusted | Evidence | Status |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+{% for d in result.dimensions %}
+{% for i in d.items %}
+| {{ i.item_id }} | {{ i.short | mdcell }} | {{ "N/A" if i.is_na else (i.self_score if i.answered else "-") }} | {{ "N/A" if i.is_na else i.adjusted_score }} | {{ i.evidence_level }} | {{ i.evidence_status | replace("_", " ") }}{% if not i.answered %} (unanswered){% endif %} |
+{% endfor %}
+{% endfor %}
+
+## Prioritised Next Actions
+
+| Horizon | Action | Why | Crosswalk |
+| :--- | :--- | :--- | :--- |
+{% for act in result.pending_actions %}
+| {{ act.horizon }} | **{{ act.title | mdcell }}** (`{{ act.action_id }}`){% if act.driver_items %}<br>Driven by: {{ act.driver_items | join(", ") }}{% endif %} | {{ act.why | mdcell }} | {{ act.crosswalk | join("<br>") | mdcell }} |
+{% endfor %}
+{% if result.done_actions %}
+
+**Completed (maintain):** {% for act in result.done_actions %}{{ act.title }} (`{{ act.action_id }}`){% if not loop.last %}; {% endif %}{% endfor %}
+
+{% endif %}
+
+## Regulatory Clock (from {{ result.assessment_date }})
+
+| Date | Milestone | Framework | Days remaining |
+| :--- | :--- | :--- | ---: |
+{% for c in result.regulatory_clock %}
+| {{ c.date }} | {{ c.milestone | mdcell }} | {{ c.framework | mdcell }} | {{ "passed" if c.days_remaining < 0 else c.days_remaining }}{% if c.status == "imminent" %} (within 12 months){% endif %} |
+{% endfor %}
+
+{% if comparison %}
+## Longitudinal Comparison ({{ comparison.t1_date }} to {{ comparison.t2_date }})
+
+* **Overall PORI change:** {{ "%.1f"|format(comparison.t1_score) }} -> {{ "%.1f"|format(comparison.t2_score) }} (**{{ "%+.1f"|format(comparison.delta_score) }}**), basis: {{ comparison.basis }}
+* **Tier:** {{ comparison.t1_tier }} -> {{ comparison.t2_tier }}
+* **Completed actions:** {{ comparison.t1_actions_count }} -> {{ comparison.t2_actions_count }} of {{ comparison.total_actions }}
+{% for code, delta in comparison.dimension_deltas.items() %}
+* {{ code }}: {{ "%+.1f"|format(delta) }}
+{% endfor %}
+* **Net new actions:** {{ comparison.net_new_actions | join("; ") if comparison.net_new_actions else "None since T1." }}
+{% if comparison.regressed_actions %}
+* **Regressed (previously completed, now not):** {{ comparison.regressed_actions | join("; ") }}
+{% endif %}
+{% if comparison.item_changes %}
+* **Indicator changes:** {% for k, v in comparison.item_changes.items() %}{{ k }} {{ v[0] }}->{{ v[1] }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if comparison.stalled_priority_actions %}
+* **Stalled immediate priorities:** {{ comparison.stalled_priority_actions | join("; ") }}
+{% endif %}
+{% for n in comparison.notes %}
+* _Note:_ {{ n }}
+{% endfor %}
+
+{% endif %}
+## Sources
+
+{% for key, f in frameworks.items() %}
+* [{{ f.name }}]({{ f.url }}){% if f.verify %} _(confirm details against the primary document{% if f.note %}: {{ f.note }}{% endif %})_{% endif %}
+
+{% endfor %}
+
+_Generated by PQC-ASSESS {{ tool_version }}. Local-first, zero telemetry._

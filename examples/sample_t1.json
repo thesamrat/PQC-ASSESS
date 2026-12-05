@@ -1,6 +1,7 @@
 {
   "assessment_uuid": "org-sample-2026-001",
   "assessment_date": "2026-12-05",
+  "instrument_version": "1.1.0-provisional",
   "mode": "lite",
   "context": {
     "organisation_label": "Apex Global IT Services",
@@ -12,6 +13,9 @@
       "Banking/BFSI",
       "Healthcare"
     ],
+    "owned_domains": [
+      "apexglobal.example"
+    ],
     "informant_competence_1": 5,
     "informant_competence_2": 4
   },
@@ -22,10 +26,16 @@
     "client_pressure": 6.1,
     "regulatory_pressure": 4.9
   },
+  "mosca": {
+    "data_shelf_life_years": 10,
+    "migration_years": 5,
+    "crqc_horizon_years": 10
+  },
   "responses": {
     "GOV_1": {
       "score": 3,
-      "evidence_level": "E1"
+      "evidence_level": "E1",
+      "evidence_note": "CISO named PQC owner in Oct 2026 board minutes"
     },
     "GOV_2": {
       "score": 1,
@@ -35,7 +45,7 @@
       "score": 1,
       "evidence_level": "E1"
     },
-    "VIS_2": {
+    "VIS_3": {
       "score": 0,
       "evidence_level": "E0"
     },
@@ -43,35 +53,33 @@
       "score": 2,
       "evidence_level": "E1"
     },
-    "AGI_2": {
-      "score": 2,
-      "evidence_level": "E2"
+    "AGI_6": {
+      "score": 3,
+      "evidence_level": "E0",
+      "evidence_note": "Claimed: hybrid TLS on customer portals"
     },
     "HUM_1": {
       "score": 1,
       "evidence_level": "E1"
     },
-    "HUM_2": {
+    "HUM_3": {
       "score": 2,
       "evidence_level": "E1"
     },
     "ECO_1": {
-      "score": 1,
-      "evidence_level": "E0"
-    },
-    "ECO_2": {
       "score": 2,
       "evidence_level": "E1"
+    },
+    "ECO_2": {
+      "score": 1,
+      "evidence_level": "E0"
     }
   },
+  "dimension_globals": {
+    "AGI": 6.0
+  },
+  "pori_global": 4.0,
   "completed_actions": {
-    "ACT_OWN": true,
-    "ACT_INV": false,
-    "ACT_BUD": false,
-    "ACT_PRO": false,
-    "ACT_CBM": false,
-    "ACT_TLS": false,
-    "ACT_TRN": false,
-    "ACT_CLI": false
+    "ACT_OWN": true
   }
 }

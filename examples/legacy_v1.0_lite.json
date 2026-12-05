@@ -1,0 +1,77 @@
+{
+  "assessment_uuid": "org-sample-2026-001",
+  "assessment_date": "2026-12-05",
+  "mode": "lite",
+  "context": {
+    "organisation_label": "Apex Global IT Services",
+    "firm_size": ">= 2,000 employees",
+    "subsector": "IT Services & Outsourcing",
+    "iso27001_certified": true,
+    "mnc_parent": false,
+    "regulated_client_sectors": [
+      "Banking/BFSI",
+      "Healthcare"
+    ],
+    "informant_competence_1": 5,
+    "informant_competence_2": 4
+  },
+  "toe": {
+    "managerial_threat_appraisal": 5.8,
+    "top_management_support": 5.3,
+    "perceived_migration_complexity": 5.5,
+    "client_pressure": 6.1,
+    "regulatory_pressure": 4.9
+  },
+  "responses": {
+    "GOV_1": {
+      "score": 3,
+      "evidence_level": "E1"
+    },
+    "GOV_2": {
+      "score": 1,
+      "evidence_level": "E0"
+    },
+    "VIS_1": {
+      "score": 1,
+      "evidence_level": "E1"
+    },
+    "VIS_2": {
+      "score": 0,
+      "evidence_level": "E0"
+    },
+    "AGI_1": {
+      "score": 2,
+      "evidence_level": "E1"
+    },
+    "AGI_2": {
+      "score": 2,
+      "evidence_level": "E2"
+    },
+    "HUM_1": {
+      "score": 1,
+      "evidence_level": "E1"
+    },
+    "HUM_2": {
+      "score": 2,
+      "evidence_level": "E1"
+    },
+    "ECO_1": {
+      "score": 1,
+      "evidence_level": "E0"
+    },
+    "ECO_2": {
+      "score": 2,
+      "evidence_level": "E1"
+    }
+  },
+  "completed_actions": {
+    "ACT_OWN": true,
+    "ACT_INV": false,
+    "ACT_BUD": false,
+    "ACT_PRO": false,
+    "ACT_CBM": false,
+    "ACT_TLS": false,
+    "ACT_TRN": false,
+    "ACT_CLI": false
+  }
+}

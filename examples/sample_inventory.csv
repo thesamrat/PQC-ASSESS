@@ -1,0 +1,7 @@
+system,algorithm,key_size,data_retention_years,auto_rotation
+Core banking API gateway,RSA-2048,2048,15,yes
+Client portal TLS,ECDSA-P256,256,7,yes
+HR records archive,RSA-2048,2048,30,no
+Internal wiki,ECDSA-P256,256,,yes
+Payment HSM link,AES-256,256,10,no
+Staging hybrid TLS,X25519MLKEM768,,5,yes

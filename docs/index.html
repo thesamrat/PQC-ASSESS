@@ -1,137 +1,156 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PQC-ASSESS | 2-Minute Organisational PQC Readiness (PORI)</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <style>
-    @media print {
-      .no-print { display: none !important; }
-      body { background: #ffffff !important; color: #0f172a !important; }
-    }
-  </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Zero third-party requests: everything is served from this folder and nothing can be sent anywhere. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Local-first organisational post-quantum cryptography readiness assessment (PORI framework). Mosca risk check, scorecard, prioritised roadmap and regulatory clock. Nothing leaves your browser.">
+  <title>PQC-ASSESS | Organisational PQC Readiness (PORI)</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="max-w-6xl mx-auto px-4 py-8">
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-6">
-      <div>
-        <span class="inline-block text-xs font-semibold tracking-wider uppercase text-cyan-400 bg-cyan-950/60 border border-cyan-800/60 px-2.5 py-1 rounded-full">
-          PORI Framework | Local-First, Zero Telemetry
-        </span>
-        <h1 class="text-3xl font-bold mt-2 text-white">PQC-ASSESS</h1>
-        <p class="text-slate-400 mt-1 max-w-2xl">
-          Measure your organisation's Post-Quantum Cryptography readiness in 2 minutes. Built on the PORI framework (Pandey &amp; Navle, 2026) and mapped to NSA PP-26-4956 and India's DST 2026 roadmap.
-        </p>
-      </div>
-      <div class="flex gap-2 no-print">
-        <button id="exportMdBtn" class="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold rounded-lg text-sm transition">
-          Export Board Brief (.md)
-        </button>
-        <button onclick="window.print()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold rounded-lg text-sm border border-slate-700 transition">
-          Print / Save PDF
-        </button>
-      </div>
-    </header>
-
-    <div class="mt-5 bg-amber-950/40 border border-amber-700/50 text-amber-200 rounded-lg p-3.5 text-sm">
-      <strong>Provisional Notice:</strong> Scoring uses provisional equal weights pending empirical PLS-SEM calibration. Everything runs locally in your browser; no data leaves your device. Output is an assessment aid, not a compliance certification.
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <span class="badge">PORI framework &middot; local-first &middot; zero telemetry</span>
+      <h1>PQC<span>-</span>ASSESS</h1>
+      <p class="lede">How ready is your organisation for post-quantum cryptography? Check your Harvest-Now-Decrypt-Later exposure, score readiness in a few minutes, and get a prioritised roadmap mapped to NSA, CNSA 2.0, NIST, NCSC, EU and India's DST guidance.</p>
     </div>
+    <div class="toolbar no-print">
+      <button id="exportMd" class="btn primary" type="button">Board brief (.md)</button>
+      <button id="exportJson" class="btn" type="button" title="Save answers as a file the pqc-assess CLI can read">Save assessment (.json)</button>
+      <button id="importJson" class="btn" type="button">Load .json</button>
+      <button id="printBtn" class="btn" type="button">Print / PDF</button>
+      <button id="resetBtn" class="btn" type="button">Reset</button>
+      <input id="fileInput" type="file" accept="application/json,.json" class="hidden">
+    </div>
+  </header>
 
-    <!-- Panel 1: Mosca's Theorem Risk Slider -->
-    <section class="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-6">
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
-        <div>
-          <h2 class="text-xl font-semibold text-white">1. Mosca's Theorem Risk Check (X + Y &gt; Z)</h2>
-          <p class="text-sm text-slate-400">Estimate whether Harvest Now, Decrypt Later (HNDL) exposure requires migration action today.</p>
-        </div>
-        <div id="moscaBadge" class="px-3.5 py-1.5 rounded-lg text-sm font-bold bg-red-950 text-red-300 border border-red-700">
-          Action Required Now
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-5">
-        <div>
-          <label class="flex justify-between text-sm font-medium text-slate-300">
-            <span>Confidentiality Lifetime (X)</span>
-            <span id="valX" class="text-cyan-400 font-bold">10 yrs</span>
-          </label>
-          <input id="sliderX" type="range" min="1" max="25" value="10" class="w-full mt-2 accent-cyan-400" />
-        </div>
-        <div>
-          <label class="flex justify-between text-sm font-medium text-slate-300">
-            <span>Migration Time (Y)</span>
-            <span id="valY" class="text-cyan-400 font-bold">4 yrs</span>
-          </label>
-          <input id="sliderY" type="range" min="1" max="10" value="4" class="w-full mt-2 accent-cyan-400" />
-        </div>
-        <div>
-          <label class="flex justify-between text-sm font-medium text-slate-300">
-            <span>Quantum / AI Threat Horizon (Z)</span>
-            <span id="valZ" class="text-cyan-400 font-bold">8 yrs</span>
-          </label>
-          <input id="sliderZ" type="range" min="2" max="20" value="8" class="w-full mt-2 accent-cyan-400" />
-        </div>
-      </div>
-      <p id="moscaSummary" class="mt-4 text-sm text-slate-300"></p>
-    </section>
-
-    <!-- Panel 2: PORI Lite Questionnaire + Live Radar Chart -->
-    <section class="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-6">
-        <h2 class="text-xl font-semibold text-white">2. PORI Lite Assessment (10 Indicators)</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 pb-4 border-b border-slate-800">
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Organisation Subsector</label>
-            <select id="subsectorSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100">
-              <option value="IT Services & Outsourcing">IT Services &amp; Outsourcing</option>
-              <option value="Software Products & Platforms">Software Products &amp; Platforms</option>
-              <option value="Cloud & Infrastructure">Cloud &amp; Infrastructure</option>
-              <option value="Fintech">Fintech / BFSI</option>
-              <option value="Other">Other Enterprise</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Organisation Name (Local Only)</label>
-            <input id="orgNameInput" type="text" value="My Organisation" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100" />
-          </div>
-        </div>
-        <div id="questionsContainer" class="mt-4 space-y-4"></div>
-      </div>
-
-      <div class="lg:col-span-5 space-y-6">
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6">
-          <h2 class="text-lg font-semibold text-white">Live Readiness Scorecard</h2>
-          <div class="mt-4 flex items-baseline justify-between">
-            <div>
-              <div class="text-xs uppercase text-slate-400">Overall PORI Score</div>
-              <div id="overallScore" class="text-4xl font-extrabold text-cyan-400 mt-1">25.0</div>
-            </div>
-            <div class="text-right">
-              <div class="text-xs uppercase text-slate-400">Readiness Tier</div>
-              <div id="tierDisplay" class="text-sm font-bold text-amber-300 mt-1">Tier 2: Exploratory / Monitoring</div>
-            </div>
-          </div>
-          <div id="floorWarning" class="hidden mt-3 bg-red-950/50 border border-red-700/60 text-red-200 rounded-lg p-2.5 text-xs"></div>
-          <div class="mt-5">
-            <canvas id="poriRadar" height="260"></canvas>
-          </div>
-        </div>
-
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6">
-          <h3 class="text-lg font-semibold text-white">Top Prioritised Actions</h3>
-          <p id="contextNote" class="text-xs text-cyan-300 mt-1"></p>
-          <ol id="actionsList" class="mt-3 space-y-2.5 text-sm text-slate-300 list-decimal list-inside"></ol>
-        </div>
-      </div>
-    </section>
-
-    <footer class="mt-10 pt-6 border-t border-slate-800 text-xs text-slate-500 flex flex-col sm:flex-row justify-between gap-2">
-      <span>PQC-ASSESS | Dual License: Apache-2.0 (Code) &amp; CC BY 4.0 (PORI Instrument)</span>
-      <span>Based on Pandey &amp; Navle (2026)</span>
-    </footer>
+  <div class="notice">
+    <strong>Provisional:</strong> scoring uses provisional equal weights pending empirical PLS-SEM calibration (Pandey &amp; Navle, 2026). Everything runs in your browser: answers are kept only in this browser's local storage and nothing is ever sent. This is a decision-support aid, not a compliance certification.
   </div>
-  <script src="app.js"></script>
+
+  <!-- 1. Mosca -->
+  <section class="panel" aria-labelledby="moscaTitle">
+    <div class="panel-head">
+      <div>
+        <h2 id="moscaTitle"><span class="step">1</span>Mosca's inequality: is your data already at risk?</h2>
+        <p class="muted small">If data must stay secret for <b>X</b> years and migration takes <b>Y</b> years, you are exposed when X + Y exceeds <b>Z</b>, the years until a cryptographically relevant quantum computer (CRQC). Adversaries can record encrypted traffic today and decrypt it later.</p>
+      </div>
+      <div id="moscaBadge" class="status bad" role="status" aria-live="polite">-</div>
+    </div>
+    <div class="sliders">
+      <div class="slider">
+        <label for="sliderX"><span>X: confidentiality lifetime</span><output id="valX" for="sliderX"></output></label>
+        <input id="sliderX" type="range" min="0" max="30" step="1">
+        <div class="hint tiny muted">How long your most sensitive data must stay secret (records, IP, credentials).</div>
+      </div>
+      <div class="slider">
+        <label for="sliderY"><span>Y: migration time</span><output id="valY" for="sliderY"></output></label>
+        <input id="sliderY" type="range" min="1" max="15" step="1">
+        <div class="hint tiny muted">Discovery, vendor upgrades, testing, rollout. Large estates often need 5+ years.</div>
+      </div>
+      <div class="slider">
+        <label for="sliderZ"><span>Z: CRQC arrival horizon</span><output id="valZ" for="sliderZ"></output></label>
+        <input id="sliderZ" type="range" min="2" max="25" step="1">
+        <div class="chips no-print" aria-label="Scenario presets for Z">
+          <button class="chip" type="button" data-z="5">Cautious: 5 yrs</button>
+          <button class="chip" type="button" data-z="10">Central: 10 yrs</button>
+          <button class="chip" type="button" data-z="15">Optimistic: 15 yrs</button>
+        </div>
+        <div class="hint tiny muted">A planning assumption, not a prediction. Resource estimates for breaking RSA-2048 keep falling.</div>
+      </div>
+    </div>
+    <div class="timeline" aria-hidden="true">
+      <div class="track"><div id="segX" class="seg-x"></div><div id="segY" class="seg-y"></div><div id="zLine" class="zline"></div></div>
+      <div class="legend"><span><i class="lx"></i>X: data must stay secret</span><span><i class="ly"></i>Y: migration</span><span><i class="lz"></i>Z: assumed CRQC arrival</span></div>
+    </div>
+    <p id="moscaSummary" class="small"></p>
+  </section>
+
+  <!-- 2. Assessment + scorecard -->
+  <div class="grid">
+    <section class="panel" aria-labelledby="assessTitle">
+      <div class="panel-head">
+        <h2 id="assessTitle"><span class="step">2</span>PORI assessment</h2>
+        <div class="modes no-print" role="group" aria-label="Assessment mode">
+          <button id="modeLite" type="button" aria-pressed="true">Lite &middot; 10</button>
+          <button id="modeFull" type="button" aria-pressed="false">Full &middot; 24</button>
+        </div>
+      </div>
+      <div class="fields">
+        <div class="field">
+          <label for="orgName">Organisation (stays in this browser)</label>
+          <input id="orgName" type="text" maxlength="120" autocomplete="organization">
+        </div>
+        <div class="field">
+          <label for="subsector">Subsector</label>
+          <select id="subsector">
+            <option>IT Services &amp; Outsourcing</option>
+            <option>Software Products &amp; Platforms</option>
+            <option>Cloud &amp; Infrastructure</option>
+            <option>Cybersecurity</option>
+            <option>Fintech</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <p class="progress"><span id="progress"></span> &middot; rate each capability 0 (not started) to 4 (institutionalised); optionally record your evidence level.</p>
+      <div id="questions"></div>
+    </section>
+
+    <aside class="panel sticky" aria-labelledby="scoreTitle">
+      <h2 id="scoreTitle">Live scorecard</h2>
+      <div class="score-row">
+        <div><div class="kicker">PORI score</div><div class="big"><span id="overall">0</span><small> / 100</small></div></div>
+        <div><div class="kicker">Readiness tier</div><div id="tier" class="tier-name"></div></div>
+      </div>
+      <div id="floorWarning" class="floor hidden" role="alert"></div>
+      <div class="radar" id="radar"></div>
+      <div class="bars" id="bars"></div>
+      <div class="mini">
+        <div><span class="kicker">Verification confidence</span><b id="confidence">-</b><span class="tiny muted">answers backed by evidence</span></div>
+        <div><span class="kicker">Answered</span><b id="answered">-</b><span class="tiny muted">unanswered count as 0</span></div>
+      </div>
+      <p id="tierSummary" class="small muted"></p>
+    </section>
+  </div>
+
+  <!-- 3. Roadmap -->
+  <section class="panel" aria-labelledby="roadmapTitle">
+    <div class="panel-head">
+      <h2 id="roadmapTitle"><span class="step">3</span>Prioritised roadmap</h2>
+      <p id="contextNote" class="small muted"></p>
+    </div>
+    <ol id="actions" class="actions"></ol>
+  </section>
+
+  <!-- 4. Regulatory clock -->
+  <section class="panel" aria-labelledby="clockTitle">
+    <h2 id="clockTitle"><span class="step">4</span>Regulatory clock</h2>
+    <p class="small muted">Days remaining from today. Dates come from the cited primary sources; India's DST roadmap is listed in the sources while its milestone dates are being confirmed.</p>
+    <ul id="clock" class="clock"></ul>
+  </section>
+
+  <!-- 5. CLI -->
+  <section class="panel no-print" aria-labelledby="cliTitle">
+    <h2 id="cliTitle"><span class="step">5</span>Verify with evidence (CLI)</h2>
+    <p class="small muted">Self-assessment tells you what people believe. The CLI checks it against your real endpoints and inventories, and shows an <b>evidence-adjusted</b> score where claims and evidence disagree. Save this assessment as JSON, then:</p>
+<pre class="cli mono">pip install git+https://github.com/thesamrat/pqc-assess
+pqc-assess scan your-domain.example ssh://bastion.your-domain.example --out scan.json
+pqc-assess assess -i pori-assessment.json -e scan.json -e cbom.json -o report.html</pre>
+  </section>
+
+  <footer>
+    <span>PQC-ASSESS &middot; code Apache-2.0 &middot; PORI instrument CC BY 4.0 (Pandey &amp; Navle, 2026)</span>
+    <span id="sourcesNote"></span>
+  </footer>
+</div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script src="pori-data.js"></script>
+<script src="scoring.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

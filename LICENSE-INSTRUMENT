@@ -1,6 +1,6 @@
 Creative Commons Attribution 4.0 International (CC BY 4.0)
 
-Applies to: config/, templates/, and the PORI questionnaire item bank.
+Applies to: src/pqc_assess/config/, src/pqc_assess/templates/, docs/pori-data.js, and the PORI questionnaire item bank.
 
 Copyright (c) 2026 Manish Kumar Pandey & Vaibhav Navle.
 

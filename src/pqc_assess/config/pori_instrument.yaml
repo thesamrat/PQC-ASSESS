@@ -1,5 +1,13 @@
-instrument: "PORI-Full"
-version: "1.0.0-provisional"
+# PORI item bank (CC BY 4.0, see LICENSE-INSTRUMENT).
+#
+# Single source of truth for BOTH modes. PORI-Lite is the subset of items
+# flagged `lite: true`, so an item ID always means the same thing in Lite and
+# Full assessments. This keeps evidence mapping, T1/T2 comparisons and the web
+# app consistent. Never re-use or re-purpose an ID; retire it and add a new one.
+#
+# After editing, regenerate the web app's copy:  python scripts/build_web.py
+instrument: "PORI"
+version: "1.1.0-provisional"
 scale:
   min: 0
   max: 4
@@ -9,144 +17,194 @@ scale:
     2: "Defined / Piloted"
     3: "Operational (critical systems)"
     4: "Institutionalised (enterprise-wide)"
+global_overall_prompt: "Our organisation is ready for migration to post-quantum cryptography. (1-7)"
 dimensions:
   GOV:
     name: "Governance and Strategic Commitment"
+    short: "Governance"
     global_prompt: "Overall, our leadership is strongly committed to governing and resourcing PQC migration. (1-7)"
     items:
       - id: "GOV_1"
-        prompt: "Does your organisation have a formally named executive or senior owner accountable for PQC transition?"
+        lite: true
+        prompt: "Is a formally named executive or senior owner accountable for the PQC transition?"
+        short: "Named senior PQC owner"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_OWN"
       - id: "GOV_2"
+        lite: true
         prompt: "Do you have a written, phased PQC migration roadmap with target milestones?"
+        short: "Written phased PQC roadmap"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_OWN"
       - id: "GOV_3"
+        lite: false
         prompt: "Has a dedicated budget line or ring-fenced funding been approved for PQC discovery, testing, or migration?"
+        short: "Approved PQC budget"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_BUD"
       - id: "GOV_4"
+        lite: false
         prompt: "Is quantum-related cryptographic risk formally tracked in your enterprise risk register and reported to leadership?"
+        short: "Quantum risk in risk register"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_OWN"
   VIS:
     name: "Cryptographic Visibility"
+    short: "Visibility"
     global_prompt: "Overall, we have clear visibility into where and how quantum-vulnerable cryptography is used across our estate. (1-7)"
     items:
       - id: "VIS_1"
+        lite: true
         prompt: "How complete is your inventory of where public-key cryptography (RSA, ECC, certificates, keys) is used across applications and infrastructure?"
+        short: "Public-key crypto inventory"
         default_evidence: "E3"
-        allow_na: false
         action_id: "ACT_INV"
       - id: "VIS_2"
-        prompt: "Do you use automated discovery tools to continuously detect cryptographic algorithms, certificates, and libraries across your estate?"
+        lite: false
+        prompt: "Do you use automated discovery tools to continuously detect cryptographic algorithms, certificates, and libraries (e.g., producing a CycloneDX CBOM)?"
+        short: "Automated crypto discovery / CBOM"
         default_evidence: "E3"
-        allow_na: false
         action_id: "ACT_INV"
       - id: "VIS_3"
+        lite: true
         prompt: "Have you classified systems and datasets by confidentiality lifetime to identify Harvest Now, Decrypt Later (HNDL) exposure?"
+        short: "HNDL / data-lifetime classification"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_INV"
       - id: "VIS_4"
+        lite: false
         prompt: "Do you maintain visibility into cryptographic usage within third-party software, APIs, and legacy non-upgradable systems?"
+        short: "Third-party & legacy crypto visibility"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_INV"
   AGI:
     name: "Technical Agility"
+    short: "Tech Agility"
     global_prompt: "Overall, our technical architecture can swap cryptographic algorithms without major re-engineering. (1-7)"
     items:
       - id: "AGI_1"
-        prompt: "Are cryptographic functions centralised (shared libraries, KMS, managed PKI) so algorithms can be updated via configuration?"
+        lite: true
+        prompt: "Are cryptographic functions centralised (shared libraries, KMS, managed PKI) so algorithms can be updated via configuration rather than code rewrites?"
+        short: "Centralised, configurable crypto"
         default_evidence: "E2"
-        allow_na: false
-        action_id: "ACT_TLS"
+        action_id: "ACT_AGL"
       - id: "AGI_2"
-        prompt: "Have your technical teams enabled TLS 1.3 and tested hybrid or PQC-enabled TLS (such as X25519MLKEM768) in lab or staging?"
+        lite: false
+        prompt: "Is TLS 1.3 enforced across critical external and internal services (TLS 1.2 only where justified)?"
+        short: "TLS 1.3 enforced"
         default_evidence: "E3"
-        allow_na: false
         action_id: "ACT_TLS"
       - id: "AGI_3"
+        lite: false
         prompt: "Have you assessed the PQC readiness and transition roadmaps of your critical hardware, cloud, and software vendors?"
+        short: "Vendor PQC roadmaps assessed"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_CBM"
       - id: "AGI_4"
-        prompt: "Have you evaluated performance, latency, and interoperability impacts of NIST PQC algorithms on critical workloads?"
+        lite: false
+        prompt: "Have you evaluated performance, latency, and interoperability impacts of NIST PQC algorithms (larger keys and signatures) on critical workloads?"
+        short: "PQC performance & interop tested"
         default_evidence: "E2"
-        allow_na: false
-        action_id: "ACT_TLS"
+        action_id: "ACT_AGL"
       - id: "AGI_5"
-        prompt: "Does your certificate and key lifecycle management support rapid, automated rotation across critical endpoints?"
+        lite: false
+        prompt: "Is certificate and key lifecycle management automated (e.g., ACME) so you can rotate at scale as public TLS certificate lifetimes shrink towards 47 days?"
+        short: "Automated certificate lifecycle"
         default_evidence: "E3"
-        allow_na: false
+        action_id: "ACT_CRT"
+      - id: "AGI_6"
+        lite: true
+        prompt: "Have you tested or deployed hybrid PQC key exchange (e.g., X25519MLKEM768 in TLS, mlkem768x25519-sha256 in SSH) in lab, staging, or production?"
+        short: "Hybrid ML-KEM key exchange (TLS/SSH)"
+        default_evidence: "E3"
         action_id: "ACT_TLS"
+      - id: "AGI_7"
+        lite: false
+        prompt: "Do you have a plan to move software, firmware, and code signing to quantum-resistant signatures (ML-DSA, or LMS/XMSS for firmware)?"
+        short: "PQC code & firmware signing plan"
+        default_evidence: "E1"
+        action_id: "ACT_SIG"
   HUM:
     name: "Human Capital"
+    short: "Human Capital"
     global_prompt: "Overall, our organisation has the skilled people needed to plan and execute PQC migration. (1-7)"
     items:
       - id: "HUM_1"
-        prompt: "What share of core security, architecture, and DevOps staff have been trained on NIST PQC standards (FIPS 203, 204, 205)?"
+        lite: true
+        prompt: "What share of core security, architecture, and DevOps staff have been trained on NIST PQC standards (FIPS 203, 204, 205) and migration risks?"
+        short: "Staff trained on FIPS 203/204/205"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_TRN"
       - id: "HUM_2"
+        lite: false
         prompt: "Do you run a structured, recurring PQC awareness or technical upskilling programme?"
+        short: "Recurring PQC upskilling programme"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_TRN"
       - id: "HUM_3"
-        prompt: "Does your organisation have reliable access to specialist cryptographic expertise (in-house or external advisors)?"
+        lite: true
+        prompt: "Does your organisation have reliable access to specialist cryptographic expertise (in-house or vetted external advisors)?"
+        short: "Access to crypto expertise"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_TRN"
       - id: "HUM_4"
+        lite: false
         prompt: "Are delivery managers, solution architects, and engineering leads equipped to factor PQC into new system designs?"
+        short: "PQC built into new designs"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_TRN"
   ECO:
     name: "Ecosystem Coordination"
+    short: "Ecosystem"
     global_prompt: "Overall, we are well coordinated with our suppliers and clients on PQC transition. (1-7)"
     items:
       - id: "ECO_1"
+        lite: true
         prompt: "Do your procurement templates and vendor contracts include PQC readiness or crypto-agility clauses for new technology purchases?"
+        short: "PQC clauses in procurement"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_PRO"
       - id: "ECO_2"
+        lite: true
         prompt: "Have you formally requested Cryptographic Bills of Materials (CBOMs) or PQC timelines from key software and infrastructure suppliers?"
+        short: "CBOMs requested from vendors"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_CBM"
       - id: "ECO_3"
+        lite: false
         prompt: "Have you proactively discussed PQC migration timelines, dependencies, or shared responsibilities with key clients?"
+        short: "PQC timelines agreed with clients"
         default_evidence: "E2"
-        allow_na: false
         action_id: "ACT_CLI"
       - id: "ECO_4"
-        prompt: "Have you defined a repeatable service offering or playbook to help clients plan and execute their PQC migrations? (N/A allowed for non-services firms)"
-        default_evidence: "E1"
+        lite: false
         allow_na: true
+        prompt: "Have you defined a repeatable service offering or playbook to help clients plan and execute their PQC migrations? (N/A allowed for non-services firms)"
+        short: "Client PQC migration playbook"
+        default_evidence: "E1"
         action_id: "ACT_CLI"
       - id: "ECO_5"
+        lite: false
         prompt: "Do you participate in industry working groups or sectoral consultations (such as NASSCOM, DSCI, ISACA, FS-ISAC) on PQC migration?"
+        short: "Industry PQC working groups"
         default_evidence: "E1"
-        allow_na: false
         action_id: "ACT_CLI"
-global_overall_prompt: "Our organisation is ready for migration to post-quantum cryptography. (1-7)"
-actions:
-  ACT_INV: "Take a cryptographic inventory and classify data by confidentiality lifetime"
-  ACT_OWN: "Assign a formally named senior owner and establish a written roadmap"
-  ACT_BUD: "Approve a dedicated budget line for PQC discovery and testing"
-  ACT_PRO: "Add PQC readiness and crypto-agility clauses to procurement templates"
-  ACT_CBM: "Request Cryptographic Bills of Materials (CBOMs) and roadmaps from key vendors"
-  ACT_TLS: "Enable TLS 1.3 and test hybrid/PQC TLS (X25519MLKEM768) in lab or staging"
-  ACT_TRN: "Train security, architecture, and DevOps staff on NIST FIPS 203, 204, and 205"
-  ACT_CLI: "Plan client migration engagements and build an intermediary advisory playbook"
+
+# Item-ID migrations from instrument 1.0.0, where Lite and Full re-used the
+# same IDs for different questions. Applied automatically when an assessment
+# file has no instrument_version (or this one).
+legacy_migrations:
+  "1.0.0-provisional":
+    lite:
+      GOV_1: ["GOV_1"]
+      GOV_2: ["GOV_2"]
+      VIS_1: ["VIS_1"]
+      VIS_2: ["VIS_3"]
+      AGI_1: ["AGI_1"]
+      AGI_2: ["AGI_6"]
+      HUM_1: ["HUM_1"]
+      HUM_2: ["HUM_3"]
+      ECO_1: ["ECO_2"]
+      ECO_2: ["ECO_1"]
+    full:
+      AGI_2: ["AGI_2", "AGI_6"]

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Tests
+        run: pytest -q
+      - name: Web app instrument is in sync with the YAML item bank
+        run: python scripts/build_web.py --check
+
+  wheel:
+    # Guards against config/templates being left out of the package (v0.1 bug).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and install wheel
+        run: |
+          pip install build
+          python -m build --wheel
+          pip install dist/*.whl
+      - name: Smoke test from outside the repository
+        run: |
+          cp examples/sample_t1.json examples/sample_scan.json "$RUNNER_TEMP"/
+          cd "$RUNNER_TEMP"
+          pqc-assess --version
+          pqc-assess assess -i sample_t1.json -e sample_scan.json -o report.html
+          test -s report.html

@@ -1,59 +1,40 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import yaml
-
+from pqc_assess.instrument import items_for_mode, load_config, normalise_assessment
 from pqc_assess.models import (
+    EVIDENCE_RANK,
     AssessmentInput,
     AssessmentResult,
+    DeadlineStatus,
     DimensionScore,
     EvidenceSummary,
+    ItemResult,
+    MoscaResult,
     PrioritisedAction,
     Subsector,
 )
 
-DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-
+# Kept for backward compatibility with v0.1 imports.
 ACTION_CATALOG = {
-    "ACT_INV": (
-        "Take a cryptographic inventory and classify data by confidentiality lifetime",
-        "NSA PP-26-4956 Step 1 (Inventory) & Step 6 (Legacy Triage)",
-    ),
-    "ACT_OWN": (
-        "Assign a formally named PQC owner and publish a phased roadmap",
-        "DST Task Force 2026 Governance Milestone",
-    ),
-    "ACT_BUD": (
-        "Approve a dedicated budget line for PQC discovery and migration testing",
-        "Enterprise Resource Commitment (PORI Governance)",
-    ),
-    "ACT_PRO": (
-        "Add PQC readiness and crypto-agility clauses to procurement templates",
-        "NSA CNSA 2.0 2027 Acquisition Readiness",
-    ),
-    "ACT_CBM": (
-        "Request Cryptographic Bills of Materials (CBOMs) and roadmaps from key vendors",
-        "NSA PP-26-4956 Step 5 (Vendor Upgrades) & DST 2026",
-    ),
-    "ACT_TLS": (
-        "Enable TLS 1.3 and test hybrid/PQC TLS (X25519MLKEM768) in lab or staging",
-        "NSA PP-26-4956 Step 2 (Move to TLS 1.3 + PQC Profiles)",
-    ),
-    "ACT_TRN": (
-        "Train security, architecture, and DevOps staff on NIST FIPS 203, 204, and 205",
-        "PORI Human Capital Readiness",
-    ),
-    "ACT_CLI": (
-        "Plan client migration engagements and build an intermediary advisory playbook",
-        "IT Services Intermediary Readiness (PORI H7)",
-    ),
+    k: (v["title"], "; ".join(v.get("crosswalk", [])))
+    for k, v in load_config("crosswalk.yaml")["actions"].items()
+}
+
+# Inventory-first and ownership-first bias, per NSA/NCSC sequencing.
+_ACTION_BIAS = {
+    "ACT_INV": 15.0, "ACT_OWN": 10.0, "ACT_CBM": 6.0, "ACT_BUD": 5.0, "ACT_TLS": 4.0,
+    "ACT_AGL": 0.0, "ACT_CRT": 0.0, "ACT_PRO": 0.0, "ACT_TRN": 0.0, "ACT_SIG": -3.0, "ACT_CLI": -5.0,
 }
 
 
-def load_yaml(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+def load_yaml(path: Path) -> dict:  # backward-compatible helper
+    import yaml
+
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
 def _status_label(score: float) -> str:
@@ -66,33 +47,80 @@ def _status_label(score: float) -> str:
     return "Transition-Ready"
 
 
+def _tier_for(score: float, tiers_cfg: dict) -> dict:
+    tiers = sorted(tiers_cfg["tiers"], key=lambda t: t["min_score"])
+    chosen = tiers[0]
+    for t in tiers:
+        if score >= t["min_score"]:
+            chosen = t
+    return chosen
+
+
 def _resolve_tier(
     overall: float, vis_score: float, gov_score: float, tiers_cfg: dict
-) -> Tuple[str, bool, Optional[str]]:
-    tier_name = tiers_cfg["tiers"][0]["name"]
-    for t in tiers_cfg["tiers"]:
-        if t["min_score"] <= overall <= t["max_score"] + 0.01:
-            tier_name = t["name"]
-            break
-
+) -> Tuple[dict, str, bool, Optional[str]]:
+    tier = _tier_for(overall, tiers_cfg)
     floor = tiers_cfg.get("floor_rules", {})
-    min_vis = float(floor.get("min_vis", 25.0))
-    min_gov = float(floor.get("min_gov", 25.0))
-
+    cap_id = int(floor.get("cap_tier_id", 2))
     reasons = []
-    if vis_score < min_vis:
-        reasons.append("Cryptographic Visibility Gap (<25)")
-    if gov_score < min_gov:
-        reasons.append("Governance Gap (<25)")
+    if vis_score < float(floor.get("min_vis", 25.0)):
+        reasons.append(f"Cryptographic Visibility Gap (<{floor.get('min_vis', 25.0):g})")
+    if gov_score < float(floor.get("min_gov", 25.0)):
+        reasons.append(f"Governance Gap (<{floor.get('min_gov', 25.0):g})")
+    if not reasons or tier["id"] < cap_id:
+        return tier, tier["name"], False, None
+    reason = "; ".join(reasons)
+    if tier["id"] > cap_id:
+        capped = next(t for t in tiers_cfg["tiers"] if t["id"] == cap_id)
+        return capped, f"{capped['name']}* (capped from Tier {tier['id']} by {reason})", True, reason
+    return tier, f"{tier['name']}* (Constrained by {reason})", True, reason
 
-    if reasons and overall >= 25.0:
-        reason_str = "; ".join(reasons)
-        return f"{tier_name}* (Constrained by {reason_str})", True, reason_str
-    return tier_name, False, None
+
+def _merge_evidence(summaries: List[EvidenceSummary]) -> Tuple[set, Dict[str, int]]:
+    corroborated: set = set()
+    caps: Dict[str, int] = {}
+    for s in summaries:
+        corroborated.update(s.corroborated_items)
+        for k, v in s.score_caps.items():
+            caps[k] = min(v, caps.get(k, 4))
+    return corroborated - set(caps), caps
+
+
+def _weighted(pairs: List[Tuple[int, float]]) -> float:
+    wsum = sum(w for _, w in pairs)
+    if wsum <= 0:
+        return 0.0
+    return round(100.0 * sum((w / wsum) * (v / 4.0) for v, w in pairs), 2)
+
+
+def _mosca_result(assessment: AssessmentInput) -> Optional[MoscaResult]:
+    m = assessment.mosca
+    if m is None:
+        return None
+    if m.exposed:
+        text = (
+            f"Exposed: data must stay confidential for {m.data_shelf_life_years:g} years and migration takes "
+            f"~{m.migration_years:g} years, {m.margin_years:g} year(s) beyond the assumed "
+            f"{m.crqc_horizon_years:g}-year CRQC horizon. Traffic captured today is at risk (HNDL)."
+        )
+    else:
+        text = (
+            f"Within margin by {-m.margin_years:g} year(s) under the assumed {m.crqc_horizon_years:g}-year "
+            "CRQC horizon. The margin shrinks every year migration is deferred."
+        )
+    return MoscaResult(
+        data_shelf_life_years=m.data_shelf_life_years,
+        migration_years=m.migration_years,
+        crqc_horizon_years=m.crqc_horizon_years,
+        margin_years=m.margin_years,
+        exposed=m.exposed,
+        summary=text,
+    )
 
 
 def _build_contextual_insights(
-    assessment: AssessmentInput, dim_map: Dict[str, float]
+    assessment: AssessmentInput, dim_map: Dict[str, float], item_scores: Dict[str, int],
+    claim_gap: float,
 ) -> List[str]:
     insights: List[str] = []
     ctx = assessment.context
@@ -101,106 +129,169 @@ def _build_contextual_insights(
     if ctx.subsector == Subsector.IT_SERVICES:
         if toe.client_pressure >= 5.0:
             insights.append(
-                "IT Services Intermediary Alert: High client pressure combined with your IT Services profile "
-                "indicates client contracts will likely accelerate your PQC timeline faster than domestic mandates."
+                "IT Services Intermediary Alert: high client pressure plus an IT services profile means client "
+                "contracts will likely set your PQC timeline faster than domestic mandates."
             )
         else:
             insights.append(
-                "IT Services Intermediary Role: Prepare both internal cryptographic estates and repeatable "
-                "client migration playbooks ahead of enterprise BFSI and government procurement cycles."
+                "IT Services Intermediary Role: prepare both your own cryptographic estate and a repeatable client "
+                "migration playbook ahead of BFSI and government procurement cycles."
             )
     elif ctx.subsector == Subsector.PRODUCT_PLATFORM:
         insights.append(
-            "Product & Platform Focus: Prioritise crypto-agility inside core software releases, third-party "
-            "SDK dependencies, and customer-facing CBOM generation."
+            "Product & Platform Focus: prioritise crypto-agility inside core releases, third-party SDK "
+            "dependencies, and customer-facing CBOM generation."
+        )
+    elif ctx.subsector == Subsector.FINTECH:
+        insights.append(
+            "Fintech Focus: long-retention financial records and payment keys are prime Harvest-Now-Decrypt-Later "
+            "targets; expect regulators and banking partners to ask for your PQC roadmap."
+        )
+    elif ctx.subsector == Subsector.CLOUD_INFRA:
+        insights.append(
+            "Cloud & Infrastructure Focus: customers inherit your key exchange; offering hybrid ML-KEM on load "
+            "balancers, KMS and VPN endpoints is a direct differentiator."
         )
 
     if toe.managerial_threat_appraisal >= 5.0 and dim_map.get("GOV", 0.0) < 50.0:
         insights.append(
-            "Commitment Gap: Leadership recognises quantum/AI cryptographic risk, but formal governance "
-            "(ownership, roadmap, or budget) lags behind threat awareness."
+            "Commitment Gap: leadership recognises quantum cryptographic risk, but formal governance "
+            "(ownership, roadmap, budget) lags behind that awareness."
         )
-
     if toe.top_management_support >= 5.0 and dim_map.get("VIS", 0.0) < 35.0:
         insights.append(
-            "Visibility Bottleneck: Executive support is present, but Cryptographic Visibility is too low "
-            "to scope migration effort reliably. Start with automated discovery."
+            "Visibility Bottleneck: executive support is present, but Cryptographic Visibility is too low to scope "
+            "migration effort reliably. Start with automated discovery and a CBOM."
         )
-
     if toe.perceived_migration_complexity >= 5.0 and dim_map.get("AGI", 0.0) < 50.0:
         insights.append(
-            "Complexity Risk: High perceived migration complexity paired with low Technical Agility calls "
-            "for a staged TLS 1.3 and centralised PKI upgrade before application rewrites."
+            "Complexity Risk: high perceived complexity with low Technical Agility calls for a staged path: "
+            "TLS 1.3 and hybrid key exchange at the edge, centralised PKI/KMS, then application changes."
         )
-
+    if assessment.mosca and assessment.mosca.exposed and item_scores.get("AGI_6", 0) <= 1:
+        insights.append(
+            "HNDL Exposure: Mosca's inequality fails and hybrid key exchange is not yet in place. Hybrid ML-KEM on "
+            "external TLS/SSH/VPN is the fastest control that protects data captured from today onwards."
+        )
+    if claim_gap >= 5.0:
+        insights.append(
+            f"Claims Outpace Evidence: supplied technical evidence lowers the score by {claim_gap:.1f} points. "
+            "Resolve the contradictions below before presenting readiness to the board or clients."
+        )
     if ctx.iso27001_certified:
         insights.append(
-            "ISO/IEC 27001 Leverage: Integrate PQC asset inventory and vendor CBOM requirements directly "
-            "into your existing ISMS risk register and supplier security reviews."
+            "ISO/IEC 27001 Leverage: fold the PQC inventory and vendor CBOM requirements into your existing ISMS "
+            "risk register and supplier security reviews."
         )
-
     if ctx.mnc_parent:
         insights.append(
-            "Multinational Alignment: Coordinate local transition milestones with global headquarters "
-            "requirements (NIST IR 8547, NSA CNSA 2.0, UK NCSC 2031) alongside India's DST 2026 roadmap."
+            "Multinational Alignment: coordinate local milestones with group requirements (NIST IR 8547, NSA "
+            "CNSA 2.0, UK NCSC 2028/2031/2035, EU 2030/2035) alongside India's DST roadmap."
         )
-
     return insights
 
 
 def _build_prioritised_actions(
-    assessment: AssessmentInput, dim_map: Dict[str, float]
+    assessment: AssessmentInput,
+    dim_adjusted: Dict[str, float],
+    items_in_mode: Dict[str, List[dict]],
+    item_scores: Dict[str, int],
+    na_items: set,
+    crosswalk: dict,
 ) -> List[PrioritisedAction]:
-    # Base priority urgency inversely tied to relevant dimension scores
-    urgency = {
-        "ACT_INV": 100.0 - dim_map.get("VIS", 0.0) + 15.0,  # Inventory-first bias
-        "ACT_OWN": 100.0 - dim_map.get("GOV", 0.0) + 10.0,
-        "ACT_BUD": 100.0 - dim_map.get("GOV", 0.0) + 5.0,
-        "ACT_PRO": 100.0 - dim_map.get("ECO", 0.0),
-        "ACT_CBM": 100.0 - dim_map.get("ECO", 0.0) + 6.0,
-        "ACT_TLS": 100.0 - dim_map.get("AGI", 0.0) + 4.0,
-        "ACT_TRN": 100.0 - dim_map.get("HUM", 0.0),
-        "ACT_CLI": 100.0 - dim_map.get("ECO", 0.0) - 5.0,
-    }
+    by_action: Dict[str, List[str]] = {}
+    for items in items_in_mode.values():
+        for it in items:
+            if it["id"] not in na_items:
+                by_action.setdefault(it["action_id"], []).append(it["id"])
 
-    # Contextual conditioning
-    if assessment.context.subsector == Subsector.IT_SERVICES:
-        urgency["ACT_CLI"] += 18.0
-        urgency["ACT_CBM"] += 8.0
-    if assessment.toe.client_pressure >= 5.0:
-        urgency["ACT_CLI"] += 10.0
-        urgency["ACT_CBM"] += 8.0
-    if assessment.toe.top_management_support < 3.5:
-        urgency["ACT_OWN"] += 12.0
-        urgency["ACT_BUD"] += 10.0
-
-    ranked = sorted(urgency.items(), key=lambda kv: kv[1], reverse=True)
-    actions: List[PrioritisedAction] = []
-    for idx, (act_id, score) in enumerate(ranked):
-        title, nsa_map = ACTION_CATALOG[act_id]
-        completed = bool(assessment.completed_actions.get(act_id, False))
-        if completed:
-            horizon = "Completed (Maintain)"
-        elif idx < 3:
-            horizon = "Immediate (0-90 days)"
-        elif idx < 6:
-            horizon = "Near-Term (3-6 months)"
+    toe = assessment.toe
+    rows = []
+    for act_id, meta in crosswalk["actions"].items():
+        item_ids = by_action.get(act_id, [])
+        reasons: List[str] = []
+        if item_ids:
+            gap = 100.0 * sum(1.0 - item_scores.get(i, 0) / 4.0 for i in item_ids) / len(item_ids)
+            reasons.append(f"{gap:.0f}% gap across {', '.join(item_ids)}")
         else:
-            horizon = "Medium-Term (6-12 months)"
+            gap = 100.0 - dim_adjusted.get(meta["dimension"], 0.0) - 10.0
+            reasons.append(f"not measured directly in {assessment.mode} mode; inferred from {meta['dimension']}")
+        urgency = gap + _ACTION_BIAS.get(act_id, 0.0)
 
-        rationale = f"Driven by readiness gap and organisational context (urgency index: {score:.1f})."
-        actions.append(
-            PrioritisedAction(
-                action_id=act_id,
-                title=title,
-                horizon=horizon,
-                priority_score=round(score, 1),
-                rationale=rationale,
-                nsa_mapping=nsa_map,
-                completed=completed,
+        if assessment.context.subsector == Subsector.IT_SERVICES and act_id in ("ACT_CLI", "ACT_CBM"):
+            urgency += 18.0 if act_id == "ACT_CLI" else 8.0
+            reasons.append("IT services intermediary role")
+        if toe.client_pressure >= 5.0 and act_id in ("ACT_CLI", "ACT_CBM"):
+            urgency += 10.0 if act_id == "ACT_CLI" else 8.0
+            reasons.append("high client pressure")
+        if toe.top_management_support < 3.5 and act_id in ("ACT_OWN", "ACT_BUD"):
+            urgency += 12.0 if act_id == "ACT_OWN" else 10.0
+            reasons.append("low top-management support")
+        if toe.regulatory_pressure >= 5.0 and act_id in ("ACT_PRO", "ACT_SIG"):
+            urgency += 6.0
+            reasons.append("high regulatory pressure")
+        if assessment.mosca and assessment.mosca.exposed and act_id in ("ACT_TLS", "ACT_INV"):
+            boost = min(15.0, 5.0 + assessment.mosca.margin_years)
+            urgency += boost
+            reasons.append(f"Mosca exposure ({assessment.mosca.margin_years:g}y)")
+
+        drivers = [i for i in item_ids if item_scores.get(i, 0) <= 1]
+        rows.append((act_id, meta, urgency, reasons, drivers))
+
+    completed = {k for k, v in assessment.completed_actions.items() if v}
+    pending = sorted((r for r in rows if r[0] not in completed), key=lambda r: r[2], reverse=True)
+    done = sorted((r for r in rows if r[0] in completed), key=lambda r: r[2], reverse=True)
+
+    actions: List[PrioritisedAction] = []
+    for rank, (act_id, meta, urgency, reasons, drivers) in enumerate(pending):
+        horizon = (
+            "Immediate (0-90 days)" if rank < 3
+            else "Near-Term (3-6 months)" if rank < 6
+            else "Medium-Term (6-12 months)"
+        )
+        actions.append(_action(act_id, meta, horizon, urgency, reasons, drivers, completed=False))
+    for act_id, meta, urgency, reasons, drivers in done:
+        actions.append(_action(act_id, meta, "Completed (Maintain)", urgency, reasons, drivers, completed=True))
+    return actions
+
+
+def _action(act_id, meta, horizon, urgency, reasons, drivers, completed) -> PrioritisedAction:
+    cw = list(meta.get("crosswalk", []))
+    return PrioritisedAction(
+        action_id=act_id,
+        title=meta["title"],
+        why=meta.get("why", ""),
+        horizon=horizon,
+        priority_score=round(urgency, 1),
+        rationale="; ".join(reasons) + f" (urgency index {urgency:.1f})",
+        nsa_mapping="; ".join(cw),
+        crosswalk=cw,
+        driver_items=drivers,
+        completed=completed,
+    )
+
+
+def build_regulatory_clock(assessment_date: str, crosswalk: dict) -> List[DeadlineStatus]:
+    today = date.fromisoformat(assessment_date)
+    fw = crosswalk.get("frameworks", {})
+    out = []
+    for d in crosswalk.get("deadlines", []):
+        when = date.fromisoformat(d["date"])
+        days = (when - today).days
+        status = "passed" if days < 0 else "imminent" if days <= 365 else "approaching" if days <= 3 * 365 else "future"
+        meta = fw.get(d["framework"], {})
+        out.append(
+            DeadlineStatus(
+                id=d["id"],
+                framework=meta.get("name", d["framework"]),
+                framework_url=meta.get("url"),
+                date=d["date"],
+                milestone=d["milestone"],
+                days_remaining=days,
+                status=status,
             )
         )
-    return actions
+    return sorted(out, key=lambda x: x.date)
 
 
 def score_assessment(
@@ -208,131 +299,154 @@ def score_assessment(
     config_dir: Optional[Path] = None,
     evidence_summaries: Optional[List[EvidenceSummary]] = None,
     evidence_warnings: Optional[List[str]] = None,
+    mode_override: Optional[str] = None,
 ) -> AssessmentResult:
-    cfg_dir = config_dir or DEFAULT_CONFIG_DIR
-    weights_cfg = load_yaml(cfg_dir / "weights_provisional.yaml")
-    tiers_cfg = load_yaml(cfg_dir / "tiers.yaml")
-    inst_file = "pori_full.yaml" if assessment.mode == "full" else "pori_lite.yaml"
-    inst_cfg = load_yaml(cfg_dir / inst_file)
+    """Score an assessment. The input is never mutated.
 
-    ind_weights_key = "indicator_weights_full" if assessment.mode == "full" else "indicator_weights_lite"
-    ind_weights_all = weights_cfg[ind_weights_key]
+    ``mode_override="lite"`` scores a Full assessment on the Lite subset only,
+    which is how T1/T2 comparisons across modes stay like-for-like.
+    """
+    data, notes = normalise_assessment(assessment, config_dir)
+    if mode_override:
+        data = data.model_copy(update={"mode": mode_override})
+        data, more = normalise_assessment(data, config_dir)
+        notes += more
+
+    weights_cfg = load_config("weights_provisional.yaml", config_dir)
+    tiers_cfg = load_config("tiers.yaml", config_dir)
+    crosswalk = load_config("crosswalk.yaml", config_dir)
+    inst = load_config("pori_instrument.yaml", config_dir)
+    items_in_mode = items_for_mode(data.mode, config_dir)
+    ind_weights = weights_cfg.get("indicator_weights") or {}
     dim_weights = weights_cfg["dimension_weights"]
     ev_mults = weights_cfg["evidence_multipliers"]
 
+    summaries = evidence_summaries or []
+    corroborated, caps = _merge_evidence(summaries)
+
     dim_scores: List[DimensionScore] = []
-    dim_map: Dict[str, float] = {}
+    dim_self: Dict[str, float] = {}
+    dim_adj: Dict[str, float] = {}
+    item_adj: Dict[str, int] = {}
+    na_items: set = set()
+    missing: List[str] = []
     consistency_warnings: List[str] = []
-    total_ev_weight = 0.0
-    total_active_items = 0
+    ev_total, ev_n = 0.0, 0
 
-    for dim_code, dim_meta in inst_cfg["dimensions"].items():
-        items = dim_meta["items"]
-        raw_weights = ind_weights_all[dim_code]
-
-        active_pairs = []
-        strengths: List[str] = []
-        gaps: List[str] = []
-        ev_ranks = {"E0": 0, "E1": 1, "E2": 2, "E3": 3}
+    for dim_code, items in items_in_mode.items():
+        dim_meta = inst["dimensions"][dim_code]
+        self_pairs, adj_pairs = [], []
+        results: List[ItemResult] = []
         best_ev = "E0"
-
-        for item in items:
-            iid = item["id"]
-            resp = assessment.responses.get(iid)
-            if resp is None:
-                # Default missing item to 0 (not started)
-                score_val = 0
-                ev_str = "E0"
-                is_na = False
-            else:
-                is_na = bool(resp.is_na and item.get("allow_na", False))
-                score_val = 0 if resp.score is None else int(resp.score)
-                ev_str = resp.evidence_level.value
-
+        strengths, gaps = [], []
+        for it in items:
+            iid = it["id"]
+            resp = data.responses.get(iid)
+            answered = resp is not None
+            if not answered:
+                missing.append(iid)
+            is_na = bool(resp and resp.is_na)
+            self_score = 0 if (resp is None or resp.score is None) else int(resp.score)
+            ev = resp.evidence_level.value if resp else "E0"
+            status = "self_reported"
+            adj = self_score
+            if iid in caps and self_score > caps[iid]:
+                adj, ev, status = caps[iid], "E0", "contradicted"
+            elif iid in corroborated or (iid in caps and self_score <= caps[iid]):
+                ev, status = "E3", "corroborated"
+            results.append(
+                ItemResult(
+                    item_id=iid, short=it.get("short", iid), prompt=it["prompt"], action_id=it["action_id"],
+                    is_na=is_na, answered=answered, self_score=self_score, adjusted_score=adj,
+                    evidence_level=ev, evidence_status=status,
+                )
+            )
             if is_na:
+                na_items.add(iid)
                 continue
+            w = float(ind_weights.get(iid, 1.0))
+            self_pairs.append((self_score, w))
+            adj_pairs.append((adj, w))
+            item_adj[iid] = adj
+            ev_total += float(ev_mults.get(ev, 0.25))
+            ev_n += 1
+            if EVIDENCE_RANK[ev] > EVIDENCE_RANK[best_ev]:
+                best_ev = ev
+            label = f"{iid}: {it.get('short', it['prompt'])}"
+            if self_score >= 3:
+                strengths.append(label)
+            elif self_score <= 1:
+                gaps.append(label)
 
-            active_pairs.append((iid, score_val, float(raw_weights[iid])))
-            total_ev_weight += float(ev_mults.get(ev_str, 0.25))
-            total_active_items += 1
-            if ev_ranks[ev_str] > ev_ranks[best_ev]:
-                best_ev = ev_str
+        s_self, s_adj = _weighted(self_pairs), _weighted(adj_pairs)
+        dim_self[dim_code], dim_adj[dim_code] = s_self, s_adj
 
-            if score_val >= 3:
-                strengths.append(f"{iid}: {item['prompt']}")
-            elif score_val <= 1:
-                gaps.append(f"{iid}: {item['prompt']}")
-
-        weight_sum = sum(w for _, _, w in active_pairs)
-        if weight_sum > 0:
-            s_d = 100.0 * sum((w / weight_sum) * (val / 4.0) for _, val, w in active_pairs)
-        else:
-            s_d = 0.0
-        s_d = round(s_d, 2)
-        dim_map[dim_code] = s_d
-
-        # Single-firm consistency check against dimension global (1-7)
-        if dim_code in assessment.dimension_globals:
-            g_val = float(assessment.dimension_globals[dim_code])
-            rescaled_dim = 1.0 + (s_d / 100.0) * 6.0
-            if abs(g_val - rescaled_dim) > 2.0:
+        if dim_code in data.dimension_globals:
+            g_val = float(data.dimension_globals[dim_code])
+            rescaled = 1.0 + (s_self / 100.0) * 6.0
+            if abs(g_val - rescaled) > 2.0:
                 consistency_warnings.append(
                     f"Perception vs. Capability Gap in {dim_code}: global self-rating is {g_val:.1f}/7, "
-                    f"but indicator-based score equates to {rescaled_dim:.1f}/7."
+                    f"but indicator-based score equates to {rescaled:.1f}/7."
                 )
 
         dim_scores.append(
             DimensionScore(
-                code=dim_code,
-                name=dim_meta["name"],
-                score=s_d,
-                status=_status_label(s_d),
-                highest_evidence=best_ev,
-                active_items=len(active_pairs),
-                strengths=strengths,
-                gaps=gaps,
+                code=dim_code, name=dim_meta["name"], score=s_self, adjusted_score=s_adj,
+                status=_status_label(s_self), highest_evidence=best_ev, active_items=len(self_pairs),
+                items=results, strengths=strengths, gaps=gaps,
             )
         )
 
-    # Stage 2 composite score
-    dim_w_sum = sum(float(dim_weights[d]) for d in dim_map)
-    overall = round(sum((float(dim_weights[d]) / dim_w_sum) * s for d, s in dim_map.items()), 2)
+    w_sum = sum(float(dim_weights[d]) for d in dim_self)
+    overall = round(sum(float(dim_weights[d]) / w_sum * s for d, s in dim_self.items()), 2)
+    adjusted = round(sum(float(dim_weights[d]) / w_sum * s for d, s in dim_adj.items()), 2)
 
-    if assessment.pori_global is not None:
-        rescaled_overall = 1.0 + (overall / 100.0) * 6.0
-        if abs(assessment.pori_global - rescaled_overall) > 2.0:
+    if data.pori_global is not None:
+        rescaled = 1.0 + (overall / 100.0) * 6.0
+        if abs(data.pori_global - rescaled) > 2.0:
             consistency_warnings.append(
-                f"Overall Perception vs. Capability Gap: global readiness rating is {assessment.pori_global:.1f}/7, "
-                f"while composite PORI equates to {rescaled_overall:.1f}/7."
+                f"Overall Perception vs. Capability Gap: global readiness rating is {data.pori_global:.1f}/7, "
+                f"while composite PORI equates to {rescaled:.1f}/7."
             )
 
-    tier_name, constrained, constraint_reason = _resolve_tier(
-        overall, dim_map.get("VIS", 0.0), dim_map.get("GOV", 0.0), tiers_cfg
-    )
+    tier, tier_name, constrained, reason = _resolve_tier(overall, dim_self["VIS"], dim_self["GOV"], tiers_cfg)
+    _, adj_tier_name, _, _ = _resolve_tier(adjusted, dim_adj["VIS"], dim_adj["GOV"], tiers_cfg)
 
-    verification_conf = (
-        round((total_ev_weight / total_active_items) * 100.0, 1) if total_active_items else 0.0
-    )
+    if missing:
+        notes.append(f"{len(missing)} item(s) unanswered and scored as 0 (Not started): " + ", ".join(missing))
 
+    claim_gap = round(overall - adjusted, 2)
     return AssessmentResult(
-        assessment_uuid=assessment.assessment_uuid,
-        assessment_date=assessment.assessment_date,
-        mode=assessment.mode,
+        assessment_uuid=data.assessment_uuid,
+        assessment_date=data.assessment_date,
+        instrument_version=data.instrument_version,
+        mode=data.mode,
         weight_version=weights_cfg["version"],
         weight_status=weights_cfg["status"],
         overall_score=overall,
+        evidence_adjusted_score=adjusted,
+        tier_id=tier["id"],
         tier_name=tier_name,
+        tier_summary=tier.get("summary", ""),
         tier_constrained=constrained,
-        tier_constraint_reason=constraint_reason,
-        verification_confidence=verification_conf,
-        informant_low_confidence=assessment.context.informant_competence_mean < 3.0,
+        tier_constraint_reason=reason,
+        adjusted_tier_name=adj_tier_name,
+        verification_confidence=round(ev_total / ev_n * 100.0, 1) if ev_n else 0.0,
+        informant_low_confidence=data.context.informant_competence_mean < 3.0,
         dimensions=dim_scores,
-        context=assessment.context,
-        toe=assessment.toe,
-        contextual_insights=_build_contextual_insights(assessment, dim_map),
+        context=data.context,
+        toe=data.toe,
+        mosca=_mosca_result(data),
+        contextual_insights=_build_contextual_insights(data, dim_self, item_adj, claim_gap),
         consistency_warnings=consistency_warnings,
-        evidence_warnings=evidence_warnings or [],
-        evidence_summaries=evidence_summaries or [],
-        prioritised_actions=_build_prioritised_actions(assessment, dim_map),
-        completed_actions=assessment.completed_actions,
+        evidence_warnings=list(evidence_warnings or []),
+        evidence_summaries=summaries,
+        input_notes=notes,
+        missing_items=missing,
+        prioritised_actions=_build_prioritised_actions(
+            data, dim_adj, items_in_mode, item_adj, na_items, crosswalk
+        ),
+        completed_actions=data.completed_actions,
+        regulatory_clock=build_regulatory_clock(data.assessment_date, crosswalk),
     )

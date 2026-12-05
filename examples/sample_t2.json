@@ -1,7 +1,8 @@
 {
-  "assessment_uuid": "org-sample-2026-001",
+  "assessment_uuid": "org-sample-2027-001",
   "assessment_date": "2027-06-05",
-  "mode": "lite",
+  "instrument_version": "1.1.0-provisional",
+  "mode": "full",
   "context": {
     "organisation_label": "Apex Global IT Services",
     "firm_size": ">= 2,000 employees",
@@ -11,6 +12,9 @@
     "regulated_client_sectors": [
       "Banking/BFSI",
       "Healthcare"
+    ],
+    "owned_domains": [
+      "apexglobal.example"
     ],
     "informant_competence_1": 5,
     "informant_competence_2": 4
@@ -22,14 +26,27 @@
     "client_pressure": 6.1,
     "regulatory_pressure": 4.9
   },
+  "mosca": {
+    "data_shelf_life_years": 10,
+    "migration_years": 4,
+    "crqc_horizon_years": 10
+  },
   "responses": {
     "GOV_1": {
       "score": 3,
-      "evidence_level": "E1"
+      "evidence_level": "E2"
     },
     "GOV_2": {
       "score": 3,
       "evidence_level": "E2"
+    },
+    "GOV_3": {
+      "score": 3,
+      "evidence_level": "E2"
+    },
+    "GOV_4": {
+      "score": 2,
+      "evidence_level": "E1"
     },
     "VIS_1": {
       "score": 3,
@@ -37,30 +54,78 @@
     },
     "VIS_2": {
       "score": 2,
+      "evidence_level": "E3"
+    },
+    "VIS_3": {
+      "score": 2,
       "evidence_level": "E2"
+    },
+    "VIS_4": {
+      "score": 1,
+      "evidence_level": "E1"
     },
     "AGI_1": {
       "score": 2,
       "evidence_level": "E1"
     },
     "AGI_2": {
+      "score": 3,
+      "evidence_level": "E3"
+    },
+    "AGI_3": {
       "score": 2,
       "evidence_level": "E2"
     },
-    "HUM_1": {
+    "AGI_4": {
       "score": 1,
       "evidence_level": "E1"
     },
+    "AGI_5": {
+      "score": 2,
+      "evidence_level": "E2"
+    },
+    "AGI_6": {
+      "score": 2,
+      "evidence_level": "E2"
+    },
+    "AGI_7": {
+      "score": 1,
+      "evidence_level": "E1"
+    },
+    "HUM_1": {
+      "score": 2,
+      "evidence_level": "E2"
+    },
     "HUM_2": {
+      "score": 1,
+      "evidence_level": "E1"
+    },
+    "HUM_3": {
       "score": 2,
       "evidence_level": "E1"
     },
+    "HUM_4": {
+      "score": 1,
+      "evidence_level": "E0"
+    },
     "ECO_1": {
-      "score": 3,
+      "score": 2,
       "evidence_level": "E2"
     },
     "ECO_2": {
+      "score": 3,
+      "evidence_level": "E2"
+    },
+    "ECO_3": {
+      "score": 3,
+      "evidence_level": "E2"
+    },
+    "ECO_4": {
       "score": 2,
+      "evidence_level": "E1"
+    },
+    "ECO_5": {
+      "score": 1,
       "evidence_level": "E1"
     }
   },
@@ -68,10 +133,7 @@
     "ACT_OWN": true,
     "ACT_INV": true,
     "ACT_BUD": true,
-    "ACT_PRO": false,
     "ACT_CBM": true,
-    "ACT_TLS": false,
-    "ACT_TRN": false,
     "ACT_CLI": true
   }
 }

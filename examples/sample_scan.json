@@ -1,0 +1,71 @@
+{
+  "schema": "pqc-assess/scan-set@1",
+  "generated_at": "2026-12-05T10:00:00+00:00",
+  "tool_openssl": "OpenSSL 3.5.4 30 Sep 2025",
+  "results": [
+    {
+      "host": "portal.apexglobal.example",
+      "port": 443,
+      "protocol": "tls",
+      "reachable": true,
+      "tls_version": "TLSv1.3",
+      "tls13_supported": true,
+      "cert_verified": true,
+      "cert_key_type": "EC P-256",
+      "cert_key_bits": 256,
+      "cert_sig_algorithm": "ecdsa-with-SHA256",
+      "cert_issuer": "CN=Example CA",
+      "cert_validity_days": 90,
+      "quantum_vulnerable_cert": true,
+      "hybrid_pqc_group": null,
+      "hybrid_pqc_supported": false,
+      "hybrid_probe_status": "not_negotiated"
+    },
+    {
+      "host": "api.apexglobal.example",
+      "port": 443,
+      "protocol": "tls",
+      "reachable": true,
+      "tls_version": "TLSv1.2",
+      "tls13_supported": false,
+      "cert_verified": true,
+      "cert_key_type": "RSA",
+      "cert_key_bits": 2048,
+      "cert_sig_algorithm": "sha256WithRSAEncryption",
+      "cert_issuer": "CN=Example CA",
+      "cert_validity_days": 397,
+      "quantum_vulnerable_cert": true,
+      "hybrid_pqc_supported": false,
+      "hybrid_probe_status": "not_negotiated"
+    },
+    {
+      "host": "bastion.apexglobal.example",
+      "port": 22,
+      "protocol": "ssh",
+      "reachable": true,
+      "ssh_banner": "SSH-2.0-OpenSSH_8.9p1",
+      "ssh_kex_algorithms": [
+        "curve25519-sha256",
+        "ecdh-sha2-nistp256",
+        "diffie-hellman-group14-sha256"
+      ],
+      "ssh_host_key_algorithms": [
+        "ssh-ed25519"
+      ],
+      "hybrid_pqc_group": null,
+      "hybrid_pqc_supported": false,
+      "hybrid_probe_status": "not_negotiated"
+    },
+    {
+      "host": "www.thirdparty.example",
+      "port": 443,
+      "protocol": "tls",
+      "reachable": true,
+      "tls_version": "TLSv1.3",
+      "tls13_supported": true,
+      "hybrid_pqc_group": "X25519MLKEM768",
+      "hybrid_pqc_supported": true,
+      "hybrid_probe_status": "supported"
+    }
+  ]
+}

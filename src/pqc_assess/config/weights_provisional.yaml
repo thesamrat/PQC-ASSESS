@@ -1,0 +1,20 @@
+version: "1.1.0-provisional"
+status: "provisional"
+calibration_source: "Equal-weight baseline pending Phase 3 empirical PLS-SEM calibration (Pandey & Navle, 2026)"
+# Stage-2 composite weights. Must cover every dimension in pori_instrument.yaml.
+dimension_weights:
+  GOV: 0.20
+  VIS: 0.20
+  AGI: 0.20
+  HUM: 0.20
+  ECO: 0.20
+# Optional per-item weights. Items not listed get weight 1.0 (equal weighting
+# within their dimension). Weights are re-normalised over the items active in
+# the chosen mode (and excluding N/A), so one file serves Lite and Full.
+indicator_weights: {}
+# Contribution of each evidence level to the Verification Confidence index.
+evidence_multipliers:
+  E0: 0.25
+  E1: 0.55
+  E2: 0.80
+  E3: 1.00

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>PORI Readiness Report - {{ result.context.organisation_label }}</title>
+<style>
+  :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bg:#f8fafc; --accent:#0891b2; --red:#dc2626; --amber:#d97706; --green:#059669; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); margin: 0; padding: 32px; line-height: 1.55; }
+  .container { max-width: 980px; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 36px; }
+  h1 { margin: 0 0 4px; font-size: 1.7rem; }
+  h2 { margin-top: 34px; padding-bottom: 6px; border-bottom: 2px solid var(--line); font-size: 1.2rem; }
+  h3 { font-size: 1rem; margin-bottom: 4px; }
+  .meta { color: var(--muted); font-size: 0.9rem; }
+  .notice { background: #fefce8; border-left: 4px solid #eab308; padding: 10px 14px; border-radius: 6px; font-size: 0.88rem; margin: 16px 0; }
+  .warn { background: #fef2f2; border-left: 4px solid var(--red); padding: 9px 14px; border-radius: 6px; font-size: 0.9rem; margin: 8px 0; }
+  .info { background: #ecfeff; border-left: 4px solid var(--accent); padding: 9px 14px; border-radius: 6px; font-size: 0.9rem; margin: 8px 0; }
+  .hero { display: grid; grid-template-columns: 1fr 330px; gap: 24px; align-items: center; }
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .card { background: #f1f5f9; padding: 14px 16px; border-radius: 10px; }
+  .card-label { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; }
+  .card-value { font-size: 1.6rem; font-weight: 750; margin-top: 4px; }
+  .card-sub { font-size: 0.8rem; color: var(--muted); }
+  .tier { grid-column: span 2; }
+  .tier .card-value { font-size: 1.05rem; }
+  .bad { color: var(--red); } .ok { color: var(--green); } .amber { color: var(--amber); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--bg); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+  .num { text-align: center; white-space: nowrap; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+  .p-corroborated { background: #dcfce7; color: #166534; } .p-contradicted { background: #fee2e2; color: #991b1b; } .p-self_reported { background: #f1f5f9; color: #475569; }
+  .p-imminent { background: #fee2e2; color: #991b1b; } .p-approaching { background: #fef3c7; color: #92400e; } .p-future { background: #f1f5f9; color: #475569; } .p-passed { background: #e2e8f0; color: #334155; }
+  .h-Immediate { border-left: 4px solid var(--red); } .h-Near-Term { border-left: 4px solid var(--amber); } .h-Medium-Term { border-left: 4px solid #94a3b8; }
+  .why { color: var(--muted); font-size: 0.85rem; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 80px; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  .legend { font-size: 0.78rem; color: var(--muted); text-align: center; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin: 0 4px 0 10px; }
+  footer { margin-top: 36px; font-size: 0.8rem; color: var(--muted); }
+  footer a { color: var(--muted); }
+  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } body { padding: 12px; } .container { padding: 18px; } }
+  @media print { body { background: #fff; padding: 0; } .container { border: 0; padding: 0; } h2 { break-after: avoid; } tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>PORI Post-Quantum Cryptography Readiness Report</h1>
+  <p class="meta">
+    <strong>{{ result.context.organisation_label }}</strong> &middot; {{ result.assessment_date }} &middot;
+    {{ result.context.subsector.value }} &middot; {{ result.context.firm_size.value }} &middot;
+    PORI-{{ result.mode|capitalize }} {{ result.instrument_version }} &middot; weights {{ result.weight_version }}
+  </p>
+  <div class="notice"><strong>Provisional assessment aid:</strong> default weights are provisional equal weights pending empirical PLS-SEM calibration (Pandey &amp; Navle, 2026). This is decision support, not a certified compliance determination.</div>
+
+  <div class="hero">
+    <div class="cards">
+      <div class="card">
+        <div class="card-label">PORI score (self-reported)</div>
+        <div class="card-value">{{ "%.1f"|format(result.overall_score) }}<span class="card-sub"> / 100</span></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Evidence-adjusted</div>
+        <div class="card-value {{ 'bad' if result.claim_gap > 0 else '' }}">{{ "%.1f"|format(result.evidence_adjusted_score) }}<span class="card-sub"> / 100</span></div>
+        <div class="card-sub">{{ "%.1f"|format(result.claim_gap) ~ " pts lower than claimed" if result.claim_gap > 0 else "no contradictions" }}</div>
+      </div>
+      <div class="card tier">
+        <div class="card-label">Readiness tier</div>
+        <div class="card-value">{{ result.tier_name }}</div>
+        <div class="card-sub">{{ result.tier_summary }}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Verification confidence</div>
+        <div class="card-value">{{ "%.0f"|format(result.verification_confidence) }}%</div>
+        <div class="card-sub">answers backed by evidence</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Mosca (HNDL) check</div>
+        {% if result.mosca %}
+        <div class="card-value {{ 'bad' if result.mosca.exposed else 'ok' }}">{{ "Exposed" if result.mosca.exposed else "In margin" }}</div>
+        <div class="card-sub">X {{ result.mosca.data_shelf_life_years|round(1) }} + Y {{ result.mosca.migration_years|round(1) }} vs Z {{ result.mosca.crqc_horizon_years|round(1) }} years</div>
+        {% else %}
+        <div class="card-value">&ndash;</div><div class="card-sub">not provided</div>
+        {% endif %}
+      </div>
+    </div>
+    <div>
+      {{ radar }}
+      <div class="legend"><i style="background:#0891b2"></i>self-reported{% if result.claim_gap > 0 %}<i style="background:#dc2626"></i>evidence-adjusted{% endif %}</div>
+    </div>
+  </div>
+
+  {% if result.mosca %}<div class="{{ 'warn' if result.mosca.exposed else 'info' }}">{{ result.mosca.summary }}</div>{% endif %}
+  {% if result.informant_low_confidence %}<div class="warn"><strong>Informant confidence:</strong> self-rated familiarity is below 3.0/5.0. Co-validate with your CISO or lead security architect.</div>{% endif %}
+  {% for n in result.input_notes %}<div class="info">{{ n }}</div>{% endfor %}
+
+  <h2>Dimensions</h2>
+  <table>
+    <thead><tr><th>Dimension</th><th class="num">Self</th><th class="num">Adjusted</th><th></th><th>Status</th><th class="num">Best evidence</th></tr></thead>
+    <tbody>
+    {% for d in result.dimensions %}
+      <tr>
+        <td>{{ d.name }} <span class="meta">({{ d.code }})</span></td>
+        <td class="num"><strong>{{ "%.1f"|format(d.score) }}</strong></td>
+        <td class="num {{ 'bad' if d.adjusted_score < d.score else '' }}">{{ "%.1f"|format(d.adjusted_score) }}</td>
+        <td><div class="bar"><span style="width: {{ d.adjusted_score|round(0) }}%"></span></div></td>
+        <td>{{ d.status }}</td>
+        <td class="num">{{ d.highest_evidence }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if result.contextual_insights %}
+  <h2>Diagnostic Insights</h2>
+  <ul>{% for insight in result.contextual_insights %}<li>{{ insight }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if result.evidence_summaries or result.evidence_warnings or result.consistency_warnings %}
+  <h2>Evidence Review</h2>
+  {% for s in result.evidence_summaries %}
+    <h3>{{ s.source_type }} <span class="meta">{{ s.source_path }}</span></h3>
+    <ul>
+      {% if s.corroborated_items %}<li><span class="pill p-corroborated">corroborated</span> {{ s.corroborated_items|join(", ") }}</li>{% endif %}
+      {% for k, v in s.score_caps.items() %}<li><span class="pill p-contradicted">contradicted</span> {{ k }} capped at {{ v }}/4</li>{% endfor %}
+      {% for k, v in s.metrics.items() %}{% if v is not none and v != [] and v != {} %}<li>{{ k|replace("_", " ") }}: {{ v|fmtval }}</li>{% endif %}{% endfor %}
+      {% for o in s.observations %}<li><em>{{ o }}</em></li>{% endfor %}
+    </ul>
+  {% endfor %}
+  {% for w in result.evidence_warnings %}<div class="warn"><strong>Evidence:</strong> {{ w }}</div>{% endfor %}
+  {% for w in result.consistency_warnings %}<div class="warn"><strong>Consistency:</strong> {{ w }}</div>{% endfor %}
+  {% endif %}
+
+  <h2>Prioritised Roadmap</h2>
+  <table>
+    <thead><tr><th>Horizon</th><th>Action</th><th>Crosswalk</th></tr></thead>
+    <tbody>
+    {% for act in result.pending_actions %}
+      <tr class="h-{{ act.horizon.split(' ')[0] }}">
+        <td style="white-space:nowrap">{{ act.horizon }}</td>
+        <td><strong>{{ act.title }}</strong> <span class="meta">{{ act.action_id }}</span><div class="why">{{ act.why }}</div>{% if act.driver_items %}<div class="why">Driven by {{ act.driver_items|join(", ") }}</div>{% endif %}</td>
+        <td class="why">{% for c in act.crosswalk %}{{ c }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if result.done_actions %}<p class="meta"><strong>Completed (maintain):</strong> {% for act in result.done_actions %}{{ act.title }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+
+  <h2>Regulatory Clock</h2>
+  <table>
+    <thead><tr><th>Date</th><th>Milestone</th><th>Framework</th><th class="num">Remaining</th></tr></thead>
+    <tbody>
+    {% for c in result.regulatory_clock %}
+      <tr>
+        <td style="white-space:nowrap">{{ c.date }}</td>
+        <td>{{ c.milestone }}</td>
+        <td class="why">{% if c.framework_url %}<a href="{{ c.framework_url }}">{{ c.framework }}</a>{% else %}{{ c.framework }}{% endif %}</td>
+        <td class="num"><span class="pill p-{{ c.status }}">{{ "passed" if c.days_remaining < 0 else (c.days_remaining ~ " days") }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Indicator Detail</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Indicator</th><th class="num">Self</th><th class="num">Adjusted</th><th class="num">Evidence</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for d in result.dimensions %}{% for i in d.items %}
+      <tr>
+        <td>{{ i.item_id }}</td>
+        <td>{{ i.short }}</td>
+        <td class="num">{{ "N/A" if i.is_na else (i.self_score if i.answered else "&ndash;"|safe) }}</td>
+        <td class="num {{ 'bad' if i.adjusted_score < i.self_score else '' }}">{{ "N/A" if i.is_na else i.adjusted_score }}</td>
+        <td class="num">{{ i.evidence_level }}</td>
+        <td><span class="pill p-{{ i.evidence_status }}">{{ i.evidence_status|replace("_", " ") }}</span>{% if not i.answered %} <span class="meta">unanswered</span>{% endif %}</td>
+      </tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+
+  {% if comparison %}
+  <h2>Progress since {{ comparison.t1_date }}</h2>
+  <div class="cards" style="grid-template-columns: repeat(3, 1fr)">
+    <div class="card"><div class="card-label">PORI change</div><div class="card-value {{ 'ok' if comparison.delta_score > 0 else 'bad' if comparison.delta_score < 0 else '' }}">{{ "%+.1f"|format(comparison.delta_score) }}</div><div class="card-sub">{{ "%.1f"|format(comparison.t1_score) }} &rarr; {{ "%.1f"|format(comparison.t2_score) }} ({{ comparison.basis }})</div></div>
+    <div class="card"><div class="card-label">Actions completed</div><div class="card-value">{{ comparison.t2_actions_count }}<span class="card-sub"> / {{ comparison.total_actions }}</span></div><div class="card-sub">was {{ comparison.t1_actions_count }}</div></div>
+    <div class="card"><div class="card-label">Stalled priorities</div><div class="card-value {{ 'bad' if comparison.stalled_priority_actions else 'ok' }}">{{ comparison.stalled_priority_actions|length }}</div></div>
+  </div>
+  <ul>
+    {% for code, delta in comparison.dimension_deltas.items() %}<li>{{ code }}: {{ "%+.1f"|format(delta) }}</li>{% endfor %}
+    {% if comparison.net_new_actions %}<li><strong>Net new actions:</strong> {{ comparison.net_new_actions|join("; ") }}</li>{% endif %}
+    {% if comparison.regressed_actions %}<li class="bad"><strong>Regressed:</strong> {{ comparison.regressed_actions|join("; ") }}</li>{% endif %}
+    {% if comparison.stalled_priority_actions %}<li class="bad"><strong>Stalled:</strong> {{ comparison.stalled_priority_actions|join("; ") }}</li>{% endif %}
+    {% for n in comparison.notes %}<li><em>{{ n }}</em></li>{% endfor %}
+  </ul>
+  {% endif %}
+
+  <h2>Sources</h2>
+  <ul class="why">
+  {% for key, f in frameworks.items() %}
+    <li><a href="{{ f.url }}">{{ f.name }}</a>{% if f.verify %} <em>(confirm details against the primary document{% if f.note %}: {{ f.note }}{% endif %})</em>{% endif %}</li>
+  {% endfor %}
+  </ul>
+
+  <footer>Generated by PQC-ASSESS {{ tool_version }} &middot; local-first, zero telemetry &middot; PORI instrument CC BY 4.0 (Pandey &amp; Navle, 2026)</footer>
+</div>
+</body>
+</html>

@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pqc-assess"
-version = "0.1.0"
-description = "Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) with live TLS/ML-KEM probe"
+version = "0.2.0"
+description = "Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) with live TLS/SSH hybrid ML-KEM probes"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [
   { name = "Manish Kumar Pandey" }
 ]
-keywords = ["post-quantum-cryptography", "pqc", "pori", "cybersecurity", "tls", "ml-kem", "readiness"]
+keywords = ["post-quantum-cryptography", "pqc", "pori", "cybersecurity", "tls", "ssh", "ml-kem", "cbom", "crypto-agility", "readiness"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Information Technology",
@@ -20,6 +20,7 @@ classifiers = [
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Security :: Cryptography",
 ]
 dependencies = [
@@ -38,8 +39,15 @@ dev = [
 [project.scripts]
 pqc-assess = "pqc_assess.cli:app"
 
+[project.urls]
+Homepage = "https://github.com/thesamrat/pqc-assess"
+Issues = "https://github.com/thesamrat/pqc-assess/issues"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pqc_assess = ["config/*.yaml", "templates/*.j2"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

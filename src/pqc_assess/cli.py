@@ -7,176 +7,314 @@ from typing import List, Optional
 import typer
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Confirm, IntPrompt, Prompt
+from rich.prompt import Confirm, FloatPrompt, IntPrompt, Prompt
 from rich.table import Table
 
-from pqc_assess.comparison import compare_assessments
+from pqc_assess import __version__
+from pqc_assess.comparison import compare_inputs
 from pqc_assess.evidence import ingest_evidence_files
+from pqc_assess.instrument import (
+    InstrumentError,
+    blank_assessment,
+    instrument,
+    items_for_mode,
+    normalise_assessment,
+)
 from pqc_assess.models import (
+    INSTRUMENT_VERSION,
     AssessmentInput,
+    AssessmentResult,
     EvidenceLevel,
     FirmContext,
     FirmSize,
     IndicatorResponse,
+    MoscaInputs,
     Subsector,
     TOEAntecedents,
 )
 from pqc_assess.reporter import render_report
-from pqc_assess.scanner import scan_domain
-from pqc_assess.scoring import DEFAULT_CONFIG_DIR, load_yaml, score_assessment
+from pqc_assess.scanner import parse_target, scan_targets
+from pqc_assess.scoring import score_assessment
 
 app = typer.Typer(
     name="pqc-assess",
-    help="Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) + TLS/ML-KEM probe.",
+    help="Organisational Post-Quantum Cryptography Readiness Assessment (PORI Framework) + TLS/SSH ML-KEM probe.",
     no_args_is_help=True,
 )
 console = Console()
 
 
+def _version_cb(value: bool) -> None:
+    if value:
+        console.print(f"pqc-assess {__version__} (PORI instrument {INSTRUMENT_VERSION})")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(False, "--version", callback=_version_cb, is_eager=True, help="Show version."),
+) -> None:
+    """PQC-ASSESS: local-first PQC readiness assessment. Zero telemetry."""
+
+
+def _load_input(path: Path) -> AssessmentInput:
+    try:
+        return AssessmentInput.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Cannot read assessment {path}: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+
+def _fmt_for(path: Path) -> str:
+    return {".html": "html", ".htm": "html", ".json": "json"}.get(path.suffix.lower(), "md")
+
+
+def _write_report(result: AssessmentResult, out: Path, comparison=None) -> None:
+    fmt = _fmt_for(out)
+    if fmt == "json":
+        payload = result.model_dump(mode="json")
+        if comparison is not None:
+            payload["comparison"] = comparison.model_dump(mode="json")
+        out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    else:
+        out.write_text(render_report(result, fmt=fmt, comparison=comparison), encoding="utf-8")
+    console.print(f"[green]Report written to {out}[/green]")
+
+
+# ---------------------------------------------------------------------------
+# scan
+# ---------------------------------------------------------------------------
+
+
 @app.command()
 def scan(
-    host: str = typer.Argument(..., help="Target domain or hostname (e.g., cloudflare.com)"),
-    port: int = typer.Option(443, "--port", "-p", help="TLS port"),
-    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Save scan evidence JSON"),
+    targets: List[str] = typer.Argument(None, help="Hosts, host:port, https://host or ssh://host targets"),
+    targets_file: Optional[Path] = typer.Option(None, "--targets-file", "-f", help="File with one target per line"),
+    ssh: bool = typer.Option(False, "--ssh", help="Also probe SSH (port 22) on every TLS host"),
+    timeout: float = typer.Option(8.0, "--timeout", help="Per-connection timeout in seconds"),
+    workers: int = typer.Option(8, "--workers", help="Parallel probes"),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Save scan evidence JSON (use with assess --evidence)"),
 ) -> None:
-    """Run a 5-second live TLS 1.3 and hybrid ML-KEM probe against a domain."""
-    console.print(f"[bold cyan]Probing {host}:{port} for TLS 1.3 and hybrid PQC key exchange...[/bold cyan]")
-    res = scan_domain(host, port=port)
+    """Probe TLS (TLS 1.3, hybrid ML-KEM, certificate) and SSH (hybrid KEX) endpoints you own."""
+    raw = list(targets or [])
+    if targets_file:
+        raw += [ln.strip() for ln in targets_file.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.strip().startswith("#")]
+    if not raw:
+        console.print("[red]Give at least one target or --targets-file.[/red]")
+        raise typer.Exit(code=2)
+    try:
+        parsed = [parse_target(t) for t in raw]
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2)
+    if ssh:
+        parsed += [parse_target(f"ssh://{t.host}") for t in parsed if t.protocol == "tls"]
 
-    table = Table(title=f"PQC-ASSESS TLS Probe: {res.host}:{res.port}")
-    table.add_column("Check", style="bold")
-    table.add_column("Result")
-    table.add_column("NSA PP-26-4956 Relevance")
+    console.print(f"[bold cyan]Probing {len(parsed)} endpoint(s)... (only scan systems you are authorised to test)[/bold cyan]")
+    scan_set = scan_targets(parsed, timeout=timeout, workers=workers)
 
-    if not res.reachable:
-        table.add_row("Connectivity", f"[red]Unreachable ({res.error})[/red]", "Verify host/port")
-        console.print(table)
+    table = Table(title="PQC-ASSESS Endpoint Probe")
+    for col in ("Endpoint", "Protocol", "Hybrid PQC key exchange", "Certificate / host keys", "Notes"):
+        table.add_column(col)
+    for r in scan_set.results:
+        ep = f"{r.host}:{r.port}"
+        if not r.reachable:
+            table.add_row(ep, r.protocol.upper(), "[red]unreachable[/red]", "", r.error or "")
+            continue
+        if r.hybrid_pqc_supported:
+            hyb = f"[green]YES ({r.hybrid_pqc_group})[/green]"
+        elif r.hybrid_pqc_supported is False:
+            hyb = "[red]NO[/red]"
+        else:
+            hyb = f"[yellow]INCONCLUSIVE ({r.hybrid_probe_status})[/yellow]"
+        if r.protocol == "tls":
+            proto = "[green]TLS 1.3[/green]" if r.tls13_supported else f"[red]{r.tls_version}[/red]"
+            cert = f"{r.cert_key_type or '?'} {r.cert_key_bits or ''}".strip()
+            if r.cert_validity_days is not None:
+                cert += f", {r.cert_validity_days}d validity"
+            if r.quantum_vulnerable_cert:
+                cert = f"[yellow]{cert} (quantum-vulnerable)[/yellow]"
+        else:
+            proto = "SSH"
+            cert = ", ".join(r.ssh_host_key_algorithms[:3])
+        table.add_row(ep, proto, hyb, cert, " ".join(r.notes)[:160])
+    console.print(table)
+
+    s = scan_set.summary()
+    lines = [f"Reachable: {s.reachable}/{s.endpoints}"]
+    if s.tls13_coverage is not None:
+        lines.append(f"TLS 1.3 coverage: {s.tls13_endpoints}/{s.tls_endpoints}")
+    if s.hybrid_coverage is not None:
+        lines.append(f"Hybrid PQC coverage: {s.hybrid_endpoints}/{s.hybrid_conclusive} conclusive endpoints")
+    if scan_set.tool_openssl:
+        lines.append(f"Local tool: {scan_set.tool_openssl}")
+    console.print(Panel.fit("\n".join(lines), title="Summary", border_style="cyan"))
+
+    if out:
+        out.write_text(scan_set.model_dump_json(indent=2, by_alias=True), encoding="utf-8")
+        console.print(f"[green]Saved scan evidence to {out}[/green]")
+    if s.reachable == 0:
         raise typer.Exit(code=1)
 
-    tls_status = "[green]PASS (TLSv1.3)[/green]" if res.tls13_supported else f"[red]FAIL ({res.tls_version})[/red]"
-    if res.hybrid_pqc_supported:
-        pqc_status = f"[green]PASS ({res.hybrid_pqc_group})[/green]"
-    elif res.hybrid_probe_status == "openssl_upgrade_needed":
-        pqc_status = "[yellow]WARN (Local OpenSSL < 3.5; cannot probe ML-KEM)[/yellow]"
-    else:
-        pqc_status = f"[red]NOT NEGOTIATED ({res.hybrid_probe_status})[/red]"
 
-    cert_label = f"{res.cert_key_type or 'Unknown'} {res.cert_key_bits or ''} bit".strip()
-    cert_status = f"[yellow]{cert_label} (Quantum-vulnerable public key)[/yellow]" if res.quantum_vulnerable_cert else f"[green]{cert_label}[/green]"
+# ---------------------------------------------------------------------------
+# assess
+# ---------------------------------------------------------------------------
 
-    table.add_row("TLS 1.3 Support", tls_status, "Step 2 Prerequisite")
-    table.add_row("Hybrid PQC Key Exchange", pqc_status, "Step 2 Hybrid ML-KEM")
-    table.add_row("Leaf Certificate Key", cert_status, "Step 3-4 PQC PKI Roadmap")
-    if res.cert_issuer:
-        table.add_row("Certificate Issuer", res.cert_issuer, "CA PQC Roadmap Dependency")
 
+def _interactive(full: bool, ask_evidence: bool) -> AssessmentInput:
+    mode = "full" if full else "lite"
+    console.print(
+        Panel.fit(
+            "[bold]PQC-ASSESS Interactive Assessment[/bold]\n"
+            "Provisional equal weights (Pandey & Navle, 2026). Local-only, zero telemetry.\n"
+            "Output is an assessment aid, not a compliance certification.",
+            border_style="cyan",
+        )
+    )
+    org = Prompt.ask("Organisation label (stays on this machine)", default="My Organisation")
+    is_large = Confirm.ask("Does the organisation have >= 2,000 employees?", default=False)
+    subs = list(Subsector)
+    for idx, s in enumerate(subs, 1):
+        console.print(f"  {idx}. {s.value}")
+    sub_idx = IntPrompt.ask("Select subsector number", default=1)
+    subsector = subs[max(0, min(sub_idx - 1, len(subs) - 1))]
+    iso = Confirm.ask("ISO/IEC 27001 certified?", default=True)
+    mnc = Confirm.ask("Part of a multinational parent group?", default=False)
+    domains = Prompt.ask("Domains you own, comma-separated (scan evidence for other hosts is ignored)", default="")
+
+    console.print("\n[bold]Mosca's inequality (Harvest Now, Decrypt Later)[/bold]")
+    x = FloatPrompt.ask("X: years your most sensitive data must stay confidential", default=10.0)
+    y = FloatPrompt.ask("Y: years a full cryptographic migration would take you", default=5.0)
+    z = FloatPrompt.ask("Z: years until you assume a cryptographically relevant quantum computer", default=10.0)
+
+    responses = {}
+    console.print("\n[bold]Rate each capability from 0 (Not started) to 4 (Institutionalised):[/bold]")
+    for dim_code, items in items_for_mode(mode).items():
+        console.print(f"\n[bold cyan]--- {instrument()['dimensions'][dim_code]['name']} ({dim_code}) ---[/bold cyan]")
+        for item in items:
+            na_hint = " or -1 for N/A" if item.get("allow_na") else ""
+            val = IntPrompt.ask(f"[{item['id']}] {item['prompt']} (0-4{na_hint})", default=1)
+            if val < 0 and item.get("allow_na"):
+                responses[item["id"]] = IndicatorResponse(score=None, is_na=True)
+                continue
+            ev = EvidenceLevel.E0
+            if ask_evidence:
+                ev = EvidenceLevel(Prompt.ask(
+                    "  Evidence (E0 self-report, E1 policy, E2 operational record, E3 automated artefact)",
+                    choices=["E0", "E1", "E2", "E3"], default="E0",
+                ))
+            responses[item["id"]] = IndicatorResponse(score=max(0, min(4, val)), evidence_level=ev)
+
+    return AssessmentInput(
+        instrument_version=INSTRUMENT_VERSION,
+        mode=mode,
+        context=FirmContext(
+            organisation_label=org,
+            firm_size=FirmSize.LARGE if is_large else FirmSize.SMALL_MID,
+            subsector=subsector,
+            iso27001_certified=iso,
+            mnc_parent=mnc,
+            owned_domains=[d.strip() for d in domains.split(",") if d.strip()],
+        ),
+        toe=TOEAntecedents(),
+        mosca=MoscaInputs(data_shelf_life_years=x, migration_years=y, crqc_horizon_years=z),
+        responses=responses,
+    )
+
+
+def _print_result(result: AssessmentResult) -> None:
+    for note in result.input_notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+    table = Table(title=f"PORI Readiness Scorecard ({result.mode}, weights {result.weight_version})")
+    table.add_column("Dimension", style="bold")
+    table.add_column("Self-reported", justify="right")
+    table.add_column("Evidence-adjusted", justify="right")
+    table.add_column("Status")
+    table.add_column("Best evidence", justify="center")
+    for d in result.dimensions:
+        adj = f"{d.adjusted_score:.1f}"
+        if d.adjusted_score < d.score:
+            adj = f"[red]{adj}[/red]"
+        table.add_row(f"{d.name} ({d.code})", f"{d.score:.1f}", adj, d.status, d.highest_evidence)
     console.print(table)
-    if out:
-        out.write_text(res.model_dump_json(indent=2), encoding="utf-8")
-        console.print(f"[green]Saved scan evidence to {out}[/green]")
+
+    lines = [
+        f"[bold]Overall PORI Score:[/bold] {result.overall_score:.1f} / 100",
+        f"[bold]Readiness Tier:[/bold] {result.tier_name}",
+    ]
+    if result.claim_gap > 0:
+        lines.append(f"[bold]Evidence-adjusted:[/bold] {result.evidence_adjusted_score:.1f} ({result.adjusted_tier_name})")
+    lines.append(f"[bold]Verification Confidence:[/bold] {result.verification_confidence:.1f}%")
+    if result.mosca:
+        colour = "red" if result.mosca.exposed else "green"
+        lines.append(f"[bold]Mosca:[/bold] [{colour}]{result.mosca.summary}[/{colour}]")
+    console.print(Panel.fit("\n".join(lines), border_style="green" if result.overall_score >= 50 else "yellow"))
+
+    for w in result.evidence_warnings:
+        console.print(f"[red]Evidence:[/red] {w}")
+    acts = Table(title="Top priorities")
+    acts.add_column("Horizon")
+    acts.add_column("Action")
+    for a in result.pending_actions[:5]:
+        acts.add_row(a.horizon, f"{a.title} ({a.action_id})")
+    console.print(acts)
 
 
 @app.command()
 def assess(
     input_file: Optional[Path] = typer.Option(None, "--input", "-i", help="Existing assessment JSON file"),
-    evidence: List[Path] = typer.Option([], "--evidence", "-e", help="Optional evidence JSON/CSV files"),
-    full: bool = typer.Option(False, "--full", help="Use full 22-indicator PORI instrument"),
-    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write rendered report (.md or .html)"),
-    save_json: Optional[Path] = typer.Option(None, "--save-json", help="Save raw assessment JSON for T2 diff"),
+    evidence: List[Path] = typer.Option([], "--evidence", "-e", help="Evidence files: scan JSON, CycloneDX CBOM JSON, CSV inventory"),
+    full: bool = typer.Option(False, "--full", help="Interactive: use the full 24-indicator instrument"),
+    ask_evidence: bool = typer.Option(False, "--ask-evidence", help="Interactive: also ask the evidence level per item"),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write report (.md, .html or .json)"),
+    save_json: Optional[Path] = typer.Option(None, "--save-json", help="Save the assessment input for a later T2 diff"),
+    fail_under: Optional[float] = typer.Option(
+        None, "--fail-under", help="Exit with code 3 if the evidence-adjusted score is below this (for CI gates)"
+    ),
 ) -> None:
     """Score organisational PQC readiness interactively or from a JSON response file."""
-    if input_file:
-        data = json.loads(input_file.read_text(encoding="utf-8"))
-        assessment = AssessmentInput.model_validate(data)
-    else:
-        mode = "full" if full else "lite"
-        console.print(
-            Panel.fit(
-                "[bold]PQC-ASSESS Interactive Assessment[/bold]\n"
-                "Provisional equal weights (Pandey & Navle, 2026). Local-only, zero telemetry.\n"
-                "Output is an assessment aid, not a compliance certification.",
-                border_style="cyan",
-            )
-        )
-        org = Prompt.ask("Organisation label (local only)", default="My Organisation")
-        is_large = Confirm.ask("Does the organisation have >= 2,000 employees?", default=False)
-        sub_choices = [s.value for s in Subsector]
-        for idx, val in enumerate(sub_choices, 1):
-            console.print(f"  {idx}. {val}")
-        sub_idx = IntPrompt.ask("Select subsector number", default=1)
-        subsector = list(Subsector)[max(0, min(sub_idx - 1, len(sub_choices) - 1))]
-        iso = Confirm.ask("ISO/IEC 27001 certified?", default=True)
-        mnc = Confirm.ask("Part of a multinational parent group?", default=False)
-
-        inst_cfg = load_yaml(DEFAULT_CONFIG_DIR / ("pori_full.yaml" if full else "pori_lite.yaml"))
-        responses = {}
-        console.print("\n[bold]Rate each capability from 0 (Not started) to 4 (Institutionalised):[/bold]")
-        for dim_code, dim_meta in inst_cfg["dimensions"].items():
-            console.print(f"\n[bold cyan]--- {dim_meta['name']} ({dim_code}) ---[/bold cyan]")
-            for item in dim_meta["items"]:
-                val = IntPrompt.ask(f"[{item['id']}] {item['prompt']} (0-4)", default=1)
-                val = max(0, min(4, val))
-                responses[item["id"]] = IndicatorResponse(score=val, evidence_level=EvidenceLevel.E0)
-
-        assessment = AssessmentInput(
-            mode=mode,
-            context=FirmContext(
-                organisation_label=org,
-                firm_size=FirmSize.LARGE if is_large else FirmSize.SMALL_MID,
-                subsector=subsector,
-                iso27001_certified=iso,
-                mnc_parent=mnc,
-            ),
-            toe=TOEAntecedents(),
-            responses=responses,
-        )
-
-    ev_summaries, ev_warnings = ingest_evidence_files(evidence, assessment)
-    result = score_assessment(assessment, evidence_summaries=ev_summaries, evidence_warnings=ev_warnings)
+    assessment = _load_input(input_file) if input_file else _interactive(full, ask_evidence)
+    try:
+        normalised, notes = normalise_assessment(assessment)
+        ev_summaries, ev_warnings = ingest_evidence_files(evidence, normalised)
+        result = score_assessment(normalised, evidence_summaries=ev_summaries, evidence_warnings=ev_warnings)
+        result.input_notes = notes + result.input_notes
+    except InstrumentError as exc:
+        console.print(f"[red]Invalid assessment: {exc}[/red]")
+        raise typer.Exit(code=2)
 
     if save_json:
-        save_json.write_text(assessment.model_dump_json(indent=2), encoding="utf-8")
-        console.print(f"[green]Saved assessment state to {save_json}[/green]")
-
-    # Terminal scorecard
-    summary_table = Table(title=f"PORI Readiness Scorecard ({result.weight_version})")
-    summary_table.add_column("Dimension", style="bold")
-    summary_table.add_column("Score (0-100)", justify="right")
-    summary_table.add_column("Status")
-    summary_table.add_column("Highest Evidence", justify="center")
-    for d in result.dimensions:
-        summary_table.add_row(f"{d.name} ({d.code})", f"{d.score:.1f}", d.status, d.highest_evidence)
-    console.print(summary_table)
-    console.print(
-        Panel.fit(
-            f"[bold]Overall PORI Score:[/bold] {result.overall_score:.1f} / 100\n"
-            f"[bold]Readiness Tier:[/bold] {result.tier_name}\n"
-            f"[bold]Verification Confidence:[/bold] {result.verification_confidence:.1f}%",
-            border_style="green" if result.overall_score >= 50 else "yellow",
-        )
-    )
-
+        save_json.write_text(normalised.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]Saved assessment input to {save_json}[/green]")
+    _print_result(result)
     if out:
-        fmt = "html" if out.suffix.lower() == ".html" else "md"
-        rendered = render_report(result, fmt=fmt)
-        out.write_text(rendered, encoding="utf-8")
-        console.print(f"[green]Report written to {out}[/green]")
+        _write_report(result, out)
+    if fail_under is not None and result.evidence_adjusted_score < fail_under:
+        console.print(f"[red]Evidence-adjusted score {result.evidence_adjusted_score:.1f} is below {fail_under:.1f}.[/red]")
+        raise typer.Exit(code=3)
+
+
+# ---------------------------------------------------------------------------
+# diff / template / items / export-research
+# ---------------------------------------------------------------------------
 
 
 @app.command()
 def diff(
     t1: Path = typer.Option(..., "--t1", help="Baseline T1 assessment JSON"),
-    t2: Path = typer.Option(..., "--t2", help="Follow-up T2 assessment JSON (e.g., +6 months)"),
-    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write T2 report with comparison"),
+    t2: Path = typer.Option(..., "--t2", help="Follow-up T2 assessment JSON (e.g. +6 months)"),
+    out: Optional[Path] = typer.Option(None, "--out", "-o", help="Write T2 report with comparison (.md/.html/.json)"),
 ) -> None:
-    """Compare T1 baseline readiness against a T2 six-month follow-up assessment."""
-    a1 = AssessmentInput.model_validate(json.loads(t1.read_text(encoding="utf-8")))
-    a2 = AssessmentInput.model_validate(json.loads(t2.read_text(encoding="utf-8")))
-    r1 = score_assessment(a1)
-    r2 = score_assessment(a2)
-    comp = compare_assessments(r1, r2)
+    """Compare a T1 baseline with a T2 follow-up (like-for-like even across Lite/Full)."""
+    try:
+        r1, r2, comp = compare_inputs(_load_input(t1), _load_input(t2))
+    except InstrumentError as exc:
+        console.print(f"[red]Invalid assessment: {exc}[/red]")
+        raise typer.Exit(code=2)
 
-    table = Table(title=f"PORI Longitudinal Progress ({comp.t1_date} -> {comp.t2_date})")
+    table = Table(title=f"PORI Longitudinal Progress ({comp.t1_date} -> {comp.t2_date}, {comp.basis})")
     table.add_column("Metric", style="bold")
     table.add_column("Baseline (T1)", justify="right")
     table.add_column("Follow-Up (T2)", justify="right")
@@ -186,14 +324,41 @@ def diff(
         d1 = next(d.score for d in r1.dimensions if d.code == code)
         d2 = next(d.score for d in r2.dimensions if d.code == code)
         table.add_row(f"Dimension: {code}", f"{d1:.1f}", f"{d2:.1f}", f"{delta:+.1f}")
-    table.add_row("Completed Actions (of 8)", str(comp.t1_actions_count), str(comp.t2_actions_count), f"+{len(comp.net_new_actions)}")
+    table.add_row(
+        f"Completed actions (of {comp.total_actions})", str(comp.t1_actions_count), str(comp.t2_actions_count),
+        f"{comp.t2_actions_count - comp.t1_actions_count:+d}",
+    )
     console.print(table)
-
+    for n in comp.notes:
+        console.print(f"[yellow]Note:[/yellow] {n}")
+    if comp.stalled_priority_actions:
+        console.print("[red]Stalled immediate priorities:[/red] " + "; ".join(comp.stalled_priority_actions))
     if out:
-        fmt = "html" if out.suffix.lower() == ".html" else "md"
-        rendered = render_report(r2, fmt=fmt, comparison=comp)
-        out.write_text(rendered, encoding="utf-8")
-        console.print(f"[green]Longitudinal report written to {out}[/green]")
+        _write_report(r2, out, comparison=comp)
+
+
+@app.command()
+def template(
+    full: bool = typer.Option(False, "--full", help="Full 24-indicator instrument"),
+    out: Path = typer.Option(Path("assessment.json"), "--out", "-o", help="Where to write the blank assessment"),
+) -> None:
+    """Write a blank assessment JSON to fill in offline (e.g. in a workshop)."""
+    out.write_text(json.dumps(blank_assessment("full" if full else "lite"), indent=2), encoding="utf-8")
+    console.print(f"[green]Blank {'full' if full else 'lite'} assessment written to {out}[/green]")
+
+
+@app.command()
+def items(full: bool = typer.Option(True, "--full/--lite", help="Show Full (default) or Lite items")) -> None:
+    """List the PORI indicators, marking which ones are in PORI-Lite."""
+    t = Table(title=f"PORI {INSTRUMENT_VERSION} indicators")
+    t.add_column("ID", style="cyan")
+    t.add_column("Lite", justify="center")
+    t.add_column("Indicator")
+    t.add_column("Action")
+    for _dim, its in items_for_mode("full" if full else "lite").items():
+        for it in its:
+            t.add_row(it["id"], "yes" if it.get("lite") else "", it["prompt"], it["action_id"])
+    console.print(t)
 
 
 @app.command("export-research")
@@ -201,24 +366,31 @@ def export_research(
     input_file: Path = typer.Option(..., "--input", "-i", help="Assessment JSON to anonymise"),
     out: Path = typer.Option(..., "--out", "-o", help="Output anonymised JSON for research"),
 ) -> None:
-    """Strip organisational identifiers and notes for opt-in empirical research calibration."""
-    data = json.loads(input_file.read_text(encoding="utf-8"))
-    assessment = AssessmentInput.model_validate(data)
+    """Strip identifiers, domains and notes for opt-in empirical calibration."""
+    try:
+        assessment, _ = normalise_assessment(_load_input(input_file))
+    except InstrumentError as exc:
+        console.print(f"[red]Invalid assessment: {exc}[/red]")
+        raise typer.Exit(code=2)
     anon = {
-        "schema_version": "1.0.0-provisional",
+        "schema_version": INSTRUMENT_VERSION,
         "mode": assessment.mode,
+        "assessment_year": assessment.assessment_date[:4],
         "firm_size": assessment.context.firm_size.value,
         "subsector": assessment.context.subsector.value,
         "iso27001_certified": assessment.context.iso27001_certified,
         "mnc_parent": assessment.context.mnc_parent,
         "informant_competence_mean": assessment.context.informant_competence_mean,
         "toe": assessment.toe.model_dump(),
-        "scores": {
-            k: None if v.is_na else v.score for k, v in assessment.responses.items()
-        },
+        "mosca": assessment.mosca.model_dump() if assessment.mosca else None,
+        "scores": {k: None if v.is_na else v.score for k, v in sorted(assessment.responses.items())},
+        "evidence_levels": {k: v.evidence_level.value for k, v in sorted(assessment.responses.items())},
         "dimension_globals": assessment.dimension_globals,
         "pori_global": assessment.pori_global,
         "completed_actions": assessment.completed_actions,
     }
     out.write_text(json.dumps(anon, indent=2), encoding="utf-8")
-    console.print(f"[green]Anonymised research export written to {out} (zero identifiers included).[/green]")
+    console.print(
+        f"[green]Anonymised research export written to {out}.[/green] Excluded: organisation label, UUID, exact date, "
+        "owned domains, regulated client sectors, evidence notes."
+    )
